@@ -1,0 +1,226 @@
+/* search.xoxd.ai: the SearXNG simple theme on the xoxd_theme tokens.
+ *
+ * theme-xoxd.css (vendored from xoxd-ai/xoxd-theme) declares the palette and
+ * type tokens under [data-theme='xoxd']; base.html sets that attribute on
+ * <html>. This file maps SearXNG's own colour variables onto those tokens, for
+ * the three SearXNG modes: theme-light, theme-dark and theme-auto (which
+ * follows prefers-color-scheme). Each selector carries the data-theme
+ * attribute, so it outranks SearXNG's :root.theme-* blocks. No palette value is
+ * written here: every colour is a token reference.
+ *
+ * It replaces blahaj's custom.css, the search.hewow.gay palette that loaded
+ * its faces from a third-party font host. */
+
+/* --- light ---------------------------------------------------------------- */
+:root[data-theme='xoxd'],
+:root[data-theme='xoxd'].theme-light {
+	--color-base-font: var(--color-surface-950);
+	--color-base-background: var(--color-surface-50);
+	--color-base-background-mobile: var(--color-surface-50);
+	--color-url-font: var(--color-primary-600);
+	--color-url-visited-font: var(--color-tertiary-500);
+	--color-header-background: var(--color-surface-100);
+	--color-header-border: var(--color-surface-200);
+	--color-footer-background: var(--color-surface-100);
+	--color-footer-border: var(--color-surface-200);
+	--color-sidebar-border: var(--color-surface-200);
+	--color-sidebar-font: var(--color-surface-950);
+	--color-sidebar-background: var(--color-surface-50);
+	--color-btn-background: var(--color-primary-500);
+	--color-btn-font: var(--color-primary-contrast-500);
+	--color-show-btn-background: var(--color-surface-200);
+	--color-show-btn-font: var(--color-surface-950);
+	--color-search-border: var(--color-surface-300);
+	--color-search-shadow: 0 0 0 1px var(--color-surface-300);
+	--color-search-background: var(--color-surface-50);
+	--color-search-font: var(--color-surface-950);
+	--color-search-background-hover: var(--color-primary-500);
+	--color-categories-item-selected-font: var(--color-primary-600);
+	--color-categories-item-border-selected: var(--color-primary-600);
+	--color-autocomplete-font: var(--color-surface-950);
+	--color-autocomplete-border: var(--color-surface-300);
+	--color-autocomplete-background: var(--color-surface-50);
+	--color-autocomplete-background-hover: var(--color-surface-100);
+	--color-answer-font: var(--color-surface-950);
+	--color-answer-background: var(--color-surface-100);
+	--color-result-background: var(--color-surface-50);
+	--color-result-border: var(--color-surface-200);
+	--color-result-url-font: var(--color-surface-500);
+	--color-result-vim-selected: var(--color-surface-100);
+	--color-result-vim-arrow: var(--color-primary-500);
+	--color-result-description-highlight-font: var(--color-surface-950);
+	--color-result-link-font: var(--color-primary-600);
+	--color-result-link-font-highlight: var(--color-primary-700);
+	--color-result-link-visited-font: var(--color-tertiary-500);
+	--color-result-publishdate-font: var(--color-surface-500);
+	--color-result-engines-font: var(--color-surface-500);
+	--color-result-detail-background: var(--color-surface-950);
+	--color-result-detail-font: var(--color-surface-50);
+	--color-error: var(--color-error-500);
+	--color-warning: var(--color-warning-500);
+	--color-success: var(--color-success-500);
+	--color-toolkit-badge-background: var(--color-secondary-600);
+	--color-toolkit-badge-font: var(--color-surface-50);
+	--color-toolkit-checkbox-onoff-on-background: var(--color-primary-500);
+	--color-toolkit-loader-borderleft: var(--color-primary-500);
+	--color-settings-tr-hover: var(--color-surface-100);
+}
+
+/* --- dark ----------------------------------------------------------------- */
+:root[data-theme='xoxd'].theme-dark {
+	--color-base-font: var(--color-surface-50);
+	--color-base-background: var(--color-surface-950);
+	--color-base-background-mobile: var(--color-surface-950);
+	--color-url-font: var(--color-primary-400);
+	--color-url-visited-font: var(--color-secondary-400);
+	--color-header-background: var(--color-surface-900);
+	--color-header-border: var(--color-surface-800);
+	--color-footer-background: var(--color-surface-900);
+	--color-footer-border: var(--color-surface-800);
+	--color-sidebar-border: var(--color-surface-800);
+	--color-sidebar-font: var(--color-surface-50);
+	--color-sidebar-background: var(--color-surface-900);
+	--color-btn-background: var(--color-primary-400);
+	--color-btn-font: var(--color-primary-contrast-400);
+	--color-show-btn-background: var(--color-surface-800);
+	--color-show-btn-font: var(--color-surface-50);
+	--color-search-border: var(--color-surface-700);
+	--color-search-shadow: 0 0 0 1px var(--color-surface-700);
+	--color-search-background: var(--color-surface-900);
+	--color-search-font: var(--color-surface-50);
+	--color-search-background-hover: var(--color-primary-400);
+	--color-categories-item-selected-font: var(--color-primary-300);
+	--color-categories-item-border-selected: var(--color-primary-300);
+	--color-autocomplete-font: var(--color-surface-50);
+	--color-autocomplete-border: var(--color-surface-700);
+	--color-autocomplete-background: var(--color-surface-900);
+	--color-autocomplete-background-hover: var(--color-surface-800);
+	--color-answer-font: var(--color-surface-50);
+	--color-answer-background: var(--color-surface-900);
+	--color-result-background: var(--color-surface-900);
+	--color-result-border: var(--color-surface-800);
+	--color-result-url-font: var(--color-surface-300);
+	--color-result-vim-selected: var(--color-surface-800);
+	--color-result-vim-arrow: var(--color-primary-400);
+	--color-result-description-highlight-font: var(--color-surface-50);
+	--color-result-link-font: var(--color-primary-400);
+	--color-result-link-font-highlight: var(--color-primary-300);
+	--color-result-link-visited-font: var(--color-secondary-400);
+	--color-result-publishdate-font: var(--color-surface-300);
+	--color-result-engines-font: var(--color-surface-300);
+	--color-result-detail-background: var(--color-surface-900);
+	--color-result-detail-font: var(--color-surface-50);
+	--color-error: var(--color-error-500);
+	--color-warning: var(--color-warning-500);
+	--color-success: var(--color-success-500);
+	--color-toolkit-badge-background: var(--color-secondary-600);
+	--color-toolkit-badge-font: var(--color-surface-50);
+	--color-toolkit-checkbox-onoff-on-background: var(--color-primary-400);
+	--color-toolkit-loader-borderleft: var(--color-primary-400);
+	--color-settings-tr-hover: var(--color-surface-800);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root[data-theme='xoxd'].theme-auto {
+		--color-base-font: var(--color-surface-50);
+		--color-base-background: var(--color-surface-950);
+		--color-base-background-mobile: var(--color-surface-950);
+		--color-url-font: var(--color-primary-400);
+		--color-url-visited-font: var(--color-secondary-400);
+		--color-header-background: var(--color-surface-900);
+		--color-header-border: var(--color-surface-800);
+		--color-footer-background: var(--color-surface-900);
+		--color-footer-border: var(--color-surface-800);
+		--color-sidebar-border: var(--color-surface-800);
+		--color-sidebar-font: var(--color-surface-50);
+		--color-sidebar-background: var(--color-surface-900);
+		--color-btn-background: var(--color-primary-400);
+		--color-btn-font: var(--color-primary-contrast-400);
+		--color-show-btn-background: var(--color-surface-800);
+		--color-show-btn-font: var(--color-surface-50);
+		--color-search-border: var(--color-surface-700);
+		--color-search-shadow: 0 0 0 1px var(--color-surface-700);
+		--color-search-background: var(--color-surface-900);
+		--color-search-font: var(--color-surface-50);
+		--color-search-background-hover: var(--color-primary-400);
+		--color-categories-item-selected-font: var(--color-primary-300);
+		--color-categories-item-border-selected: var(--color-primary-300);
+		--color-autocomplete-font: var(--color-surface-50);
+		--color-autocomplete-border: var(--color-surface-700);
+		--color-autocomplete-background: var(--color-surface-900);
+		--color-autocomplete-background-hover: var(--color-surface-800);
+		--color-answer-font: var(--color-surface-50);
+		--color-answer-background: var(--color-surface-900);
+		--color-result-background: var(--color-surface-900);
+		--color-result-border: var(--color-surface-800);
+		--color-result-url-font: var(--color-surface-300);
+		--color-result-vim-selected: var(--color-surface-800);
+		--color-result-vim-arrow: var(--color-primary-400);
+		--color-result-description-highlight-font: var(--color-surface-50);
+		--color-result-link-font: var(--color-primary-400);
+		--color-result-link-font-highlight: var(--color-primary-300);
+		--color-result-link-visited-font: var(--color-secondary-400);
+		--color-result-publishdate-font: var(--color-surface-300);
+		--color-result-engines-font: var(--color-surface-300);
+		--color-result-detail-background: var(--color-surface-900);
+		--color-result-detail-font: var(--color-surface-50);
+		--color-toolkit-badge-background: var(--color-secondary-600);
+		--color-toolkit-badge-font: var(--color-surface-50);
+		--color-toolkit-checkbox-onoff-on-background: var(--color-primary-400);
+		--color-toolkit-loader-borderleft: var(--color-primary-400);
+		--color-settings-tr-hover: var(--color-surface-800);
+	}
+}
+
+/* --- type and shape ---------------------------------------------------------
+ * Body on the Inter stack and headings, the wordmark and code on the patched
+ * Fira Code Nerd Font Mono (ruling TY1). Inter itself is not shipped: the
+ * stack falls through to the metric-adjusted Arial face. Square corners and
+ * 1px edges (ruling XC1). */
+:root[data-theme='xoxd'] body {
+	font-family: var(--typo-base--font-family);
+	line-height: var(--typo-base--line-height);
+}
+
+:root[data-theme='xoxd'] :where(h1, h2, h3, .index .title h1, #search_logo, code, pre, kbd) {
+	font-family: var(--typo-heading--font-family);
+	letter-spacing: var(--typo-heading--letter-spacing);
+}
+
+:root[data-theme='xoxd'] :where(#search_view .search_box, .result, .autocomplete, .category-pill, button, input, select) {
+	border-radius: var(--radius-base);
+}
+
+:root[data-theme='xoxd'] :focus-visible {
+	outline: 2px solid var(--color-primary-500);
+	outline-offset: 2px;
+}
+
+/* Homepage hint and category pills from the k8s overlay. */
+.search-hint {
+	text-align: center;
+	font-size: 0.85rem;
+	color: var(--color-result-url-font);
+}
+
+.category-pills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	justify-content: center;
+	margin-top: 1rem;
+}
+
+.category-pill {
+	padding: 0.25rem 0.75rem;
+	border: var(--default-border-width, 1px) solid var(--color-result-border);
+	color: var(--color-base-font);
+	text-decoration: none;
+	font-family: var(--typo-heading--font-family);
+	font-size: 0.85rem;
+}
+
+.category-pill:hover {
+	border-color: var(--color-categories-item-border-selected);
+	color: var(--color-categories-item-selected-font);
+}

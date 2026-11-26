@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""PostgreSQL result cache with a bge-m3 semantic key.
+
+A search first looks up its exact key: query, categories, language, page and
+safe-search level. On a miss it embeds the query through the gateway and asks
+the HNSW cosine index for the nearest cached query with the same categories,
+language, page, safe-search level and embedding model. A neighbour closer than
+``semantic_threshold`` answers the search. A search that ran its engines stores
+its first 50 results, its vector and a TTL chosen by category.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import logging
+import typing as t
+
+from .config import Config
+from .embed import EmbedClient, vector_literal
+
+log = logging.getLogger("xoxd_search.cache")
+
+# Category TTLs in seconds; a multi-category search takes the longest.
+CATEGORY_TTLS = {
+    "science": 86400,
+    "images": 43200,
+    "videos": 21600,
+    "music": 21600,
+    "files": 10800,
+    "map": 3600,
+    "it": 600,
+    "general": 300,
+    "news": 300,
+}
+DEFAULT_TTL = 300
+MAX_STORED_RESULTS = 50
+
+EXACT_SQL = """SELECT results_json, result_count
+FROM searxng_cache
+WHERE query_hash = %s AND expires_at > NOW()"""
+
+SEMANTIC_SQL = """SELECT query_hash, results_json, result_count,
+       query_embedding <=> %(vec)s::halfvec AS distance
+FROM searxng_cache
+WHERE query_embedding IS NOT NULL
+  AND expires_at > NOW()
+  AND embed_model = %(model)s
+  AND categories = %(categories)s
+  AND language = %(language)s
+  AND pageno = %(pageno)s
+  AND safesearch = %(safesearch)s
+ORDER BY query_embedding <=> %(vec)s::halfvec
+LIMIT 1"""
+
+HIT_SQL = "UPDATE searxng_cache SET hit_count = hit_count + 1 WHERE query_hash = %s"
+
+STORE_SQL = """INSERT INTO searxng_cache
+    (query_hash, query, categories, language, pageno, safesearch, result_count,
+     results_json, query_embedding, embed_model, expires_at)
+VALUES (%(key)s, %(query)s, %(categories)s, %(language)s, %(pageno)s, %(safesearch)s,
+        %(count)s, %(results)s::jsonb, %(vec)s::halfvec, %(model)s,
+        NOW() + make_interval(secs => %(ttl)s))
+ON CONFLICT (query_hash) DO UPDATE SET
+    results_json = EXCLUDED.results_json,
+    result_count = EXCLUDED.result_count,
+    query_embedding = COALESCE(EXCLUDED.query_embedding, searxng_cache.query_embedding),
+    embed_model = COALESCE(EXCLUDED.embed_model, searxng_cache.embed_model),
+    expires_at = EXCLUDED.expires_at"""
+
+
+@dataclasses.dataclass(frozen=True)
+class SearchParams:
+    query: str
+    categories: str
+    language: str
+    pageno: int
+    safesearch: int
+
+    @classmethod
+    def from_search_query(cls, sq: t.Any) -> "SearchParams":
+        return cls(
+            query=sq.query,
+            categories=",".join(sorted(sq.categories)),
+            language=sq.lang,
+            pageno=int(sq.pageno),
+            safesearch=int(sq.safesearch),
+        )
+
+    @property
+    def key(self) -> str:
+        return cache_key(self.query, self.categories, self.language, self.pageno, self.safesearch)
+
+    @property
+    def ttl(self) -> int:
+        return ttl_for(self.categories)
+
+
+def cache_key(query: str, categories: str, language: str, pageno: int, safesearch: int = 0) -> str:
+    """The k8s-overlay-v2 key, kept byte for byte so live rows still match."""
+    raw = f"{query.strip().lower()}|{categories}|{language}|{pageno}|{safesearch}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+def ttl_for(categories: str) -> int:
+    cats = [c.strip() for c in categories.split(",") if c.strip()]
+    if not cats:
+        return DEFAULT_TTL
+    return max(CATEGORY_TTLS.get(c, DEFAULT_TTL) for c in cats)
+
+
+def serialize_results(ordered: t.Iterable[t.Any], limit: int = MAX_STORED_RESULTS) -> list[dict[str, t.Any]]:
+    """Plain JSON copies of result objects (dicts, MainResult or LegacyResult)."""
+    out: list[dict[str, t.Any]] = []
+    for r in ordered:
+        if len(out) >= limit:
+            break
+        if hasattr(r, "items"):
+            items = r.items()
+        elif hasattr(r, "__dict__"):
+            items = vars(r).items()
+        else:
+            continue
+        result: dict[str, t.Any] = {}
+        for k, v in items:
+            if k.startswith("_"):
+                continue
+            if isinstance(v, (str, int, float, bool, type(None))):
+                result[k] = v
+            elif isinstance(v, (list, tuple)):
+                result[k] = [str(x) for x in v]
+        if result:
+            out.append(result)
+    return out
+
+
+def _decode(results_json: t.Any) -> list[dict[str, t.Any]]:
+    return json.loads(results_json) if isinstance(results_json, (str, bytes)) else list(results_json)
+
+
+@dataclasses.dataclass
+class Lookup:
+    results: list[dict[str, t.Any]] | None
+    kind: str  # "exact", "semantic" or "miss"
+    embedding: list[float] | None = None
+    distance: float | None = None
+
+
+class ResultCache:
+    def __init__(self, pool: t.Any, embedder: EmbedClient | None, cfg: Config):
+        self.pool = pool
+        self.embedder = embedder
+        self.cfg = cfg
+
+    def lookup(self, params: SearchParams) -> Lookup:
+        with self.pool.connection() as conn:
+            row = conn.execute(EXACT_SQL, (params.key,)).fetchone()
+            if row:
+                conn.execute(HIT_SQL, (params.key,))
+                return Lookup(_decode(row[0]), "exact")
+
+            vec = self.embedder.embed(params.query) if self.embedder else None
+            if vec is None:
+                return Lookup(None, "miss")
+            row = conn.execute(
+                SEMANTIC_SQL,
+                {
+                    "vec": vector_literal(vec),
+                    "model": self.cfg.embed_model,
+                    "categories": params.categories,
+                    "language": params.language,
+                    "pageno": params.pageno,
+                    "safesearch": params.safesearch,
+                },
+            ).fetchone()
+            if row and row[3] is not None and float(row[3]) < self.cfg.semantic_threshold:
+                conn.execute(HIT_SQL, (row[0],))
+                return Lookup(_decode(row[1]), "semantic", vec, float(row[3]))
+            return Lookup(None, "miss", vec)
+
+    def store(self, params: SearchParams, results: list[dict[str, t.Any]], embedding: list[float] | None) -> bool:
+        if not results:
+            return False
+        if embedding is None and self.embedder is not None:
+            embedding = self.embedder.embed(params.query)
+        with self.pool.connection() as conn:
+            conn.execute(
+                STORE_SQL,
+                {
+                    "key": params.key,
+                    "query": params.query[:500],
+                    "categories": params.categories,
+                    "language": params.language,
+                    "pageno": params.pageno,
+                    "safesearch": params.safesearch,
+                    "count": len(results),
+                    "results": json.dumps(results, ensure_ascii=False),
+                    "vec": vector_literal(embedding) if embedding is not None else None,
+                    "model": self.cfg.embed_model if embedding is not None else None,
+                    "ttl": params.ttl,
+                },
+            )
+        return True

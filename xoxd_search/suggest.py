@@ -1,0 +1,212 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Typeahead from cached queries, their bge-m3 neighbours and SearXNG autocomplete.
+
+``GET /suggest?q=`` answers from three sources, in this order:
+
+1. cached queries that start with the typed text, most hit first;
+2. SearXNG's own autocomplete backend (only when the caller asks for it, as
+   ``/autocompleter`` does; ``/suggest`` stays local and fast);
+3. cached queries whose bge-m3 vector is near the typed text.
+
+A cached query is offered only after ``suggest_min_hits`` searches hit it, so a
+query one person typed once is never shown to the next person. The merged list
+is kept in Valkey for ``suggest_cache_ttl`` seconds under a hash of the text,
+so the key never holds the query itself.
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import hashlib
+import json
+import logging
+import typing as t
+
+from .config import Config
+from .embed import EmbedClient, normalize_query, vector_literal
+
+log = logging.getLogger("xoxd_search.suggest")
+
+PREFIX_SQL = """SELECT min(query) AS query, sum(hit_count) AS hits
+FROM searxng_cache
+WHERE lower(query) LIKE %(prefix)s ESCAPE '\\'
+  AND (%(language)s::text = 'all' OR language IN (%(language)s, 'all'))
+  AND safesearch >= %(safesearch)s
+GROUP BY lower(query)
+HAVING sum(hit_count) >= %(min_hits)s
+ORDER BY sum(hit_count) DESC, lower(query)
+LIMIT %(limit)s"""
+
+NEIGHBOUR_SQL = """SELECT query, distance FROM (
+    SELECT query, hit_count, query_embedding <=> %(vec)s::halfvec AS distance
+    FROM searxng_cache
+    WHERE query_embedding IS NOT NULL
+      AND embed_model = %(model)s
+      AND safesearch >= %(safesearch)s
+    ORDER BY query_embedding <=> %(vec)s::halfvec
+    LIMIT 32
+) AS near
+WHERE distance < %(threshold)s AND hit_count >= %(min_hits)s
+ORDER BY distance"""
+
+UpstreamFn = t.Callable[[str, str], list[str]]
+
+_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="xoxd-suggest")
+
+
+def like_prefix(text: str) -> str:
+    """A LIKE pattern for ``text%`` with %, _ and backslash escaped."""
+    escaped = text.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return escaped + "%"
+
+
+def valkey_key(text: str, language: str, safesearch: int, upstream: bool) -> str:
+    digest = hashlib.sha256(text.lower().encode()).hexdigest()[:32]
+    return f"xoxd:suggest:v1:{'u' if upstream else 'l'}:{language}:{safesearch}:{digest}"
+
+
+def merge(typed: str, *sources: t.Iterable[str], limit: int) -> list[str]:
+    """First-seen order, case-insensitive dedupe, never the typed text itself."""
+    seen = {typed.strip().lower()}
+    out: list[str] = []
+    for source in sources:
+        for item in source:
+            item = normalize_query(item)
+            low = item.lower()
+            if not item or low in seen:
+                continue
+            seen.add(low)
+            out.append(item)
+            if len(out) >= limit:
+                return out
+    return out
+
+
+class Suggester:
+    def __init__(
+        self,
+        cfg: Config,
+        pool: t.Any = None,
+        valkey: t.Any = None,
+        embedder: EmbedClient | None = None,
+    ):
+        self.cfg = cfg
+        self.pool = pool
+        self.valkey = valkey
+        self.embedder = embedder
+
+    # --- sources -------------------------------------------------------------
+
+    def _prefix(self, text: str, language: str, safesearch: int) -> list[str]:
+        if self.pool is None:
+            return []
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                PREFIX_SQL,
+                {
+                    "prefix": like_prefix(text),
+                    "language": language,
+                    "safesearch": safesearch,
+                    "min_hits": self.cfg.suggest_min_hits,
+                    "limit": self.cfg.suggest_limit,
+                },
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def _neighbours(self, text: str, safesearch: int) -> list[str]:
+        if (
+            self.pool is None
+            or self.embedder is None
+            or not self.cfg.suggest_neighbours
+            or len(text) < self.cfg.suggest_neighbour_min_chars
+        ):
+            return []
+        vec = self.embedder.embed(text)
+        if vec is None:
+            return []
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                NEIGHBOUR_SQL,
+                {
+                    "vec": vector_literal(vec),
+                    "model": self.cfg.embed_model,
+                    "safesearch": safesearch,
+                    "threshold": self.cfg.suggest_neighbour_threshold,
+                    "min_hits": self.cfg.suggest_min_hits,
+                },
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    # --- valkey --------------------------------------------------------------
+
+    def _cached(self, key: str) -> list[str] | None:
+        if self.valkey is None:
+            return None
+        try:
+            raw = self.valkey.get(key)
+        except Exception as exc:  # pylint: disable=broad-except
+            log.debug("valkey get failed: %s", exc.__class__.__name__)
+            return None
+        if raw is None:
+            return None
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return None
+        return value if isinstance(value, list) else None
+
+    def _remember(self, key: str, items: list[str]) -> None:
+        if self.valkey is None:
+            return
+        try:
+            self.valkey.setex(key, self.cfg.suggest_cache_ttl, json.dumps(items, ensure_ascii=False))
+        except Exception as exc:  # pylint: disable=broad-except
+            log.debug("valkey setex failed: %s", exc.__class__.__name__)
+
+    # --- entry point -----------------------------------------------------------
+
+    def suggest(
+        self,
+        text: str,
+        language: str = "all",
+        safesearch: int = 0,
+        upstream: UpstreamFn | None = None,
+    ) -> list[str]:
+        text = normalize_query(text)
+        if not self.cfg.suggest_enabled or len(text) < self.cfg.suggest_min_chars:
+            return []
+        key = valkey_key(text, language, safesearch, upstream is not None)
+        hit = self._cached(key)
+        if hit is not None:
+            return hit[: self.cfg.suggest_limit]
+
+        futures = {
+            "prefix": _POOL.submit(self._prefix, text, language, safesearch),
+            "neighbours": _POOL.submit(self._neighbours, text, safesearch),
+        }
+        if upstream is not None:
+            futures["upstream"] = _POOL.submit(upstream, text, language)
+
+        timeout = max(self.cfg.suggest_upstream_timeout, self.cfg.embed_timeout) + 0.2
+        got: dict[str, list[str]] = {}
+        for name, fut in futures.items():
+            try:
+                got[name] = list(fut.result(timeout=timeout) or [])
+            except Exception as exc:  # pylint: disable=broad-except
+                log.debug("suggest source %s failed: %s", name, exc.__class__.__name__)
+                got[name] = []
+
+        items = merge(
+            text,
+            got["prefix"],
+            got.get("upstream", []),
+            got["neighbours"],
+            limit=self.cfg.suggest_limit,
+        )
+        self._remember(key, items)
+        return items
+
+
+def opensearch_reply(text: str, items: list[str]) -> str:
+    """The OpenSearch suggestions shape the SearXNG client reads (``o[1]``)."""
+    return json.dumps([text, items], ensure_ascii=False)

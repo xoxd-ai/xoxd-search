@@ -112,9 +112,12 @@ from searx.locales import (
 
 # renaming names from searx imports ...
 from searx.autocomplete import search_autocomplete, backends as autocomplete_backends
+from xoxd_search import runtime as xoxd_runtime
+from xoxd_search.suggest import opensearch_reply as xoxd_opensearch_reply
 from searx import favicons
 
 from searx.valkeydb import initialize as valkey_initialize
+import searx.valkeydb
 from searx.sxng_locales import sxng_locales
 import searx.search
 from searx.network import stream as http_stream, set_context_network_name
@@ -653,16 +656,13 @@ def search():
         )
         search_obj = searx.search.SearchWithPlugins(search_query, sxng_request, sxng_request.user_plugins)
 
-        # Two-phase search for HTML: fast engines first, slow engines via SSE
-        if output_format == 'html' and hasattr(search_obj, 'search_two_phase'):
-            try:
-                _, sse_session_id = search_obj.search_two_phase()
-                search_obj.result_container.close()
-                result_container = search_obj.result_container
-            except Exception:
-                # Fallback to standard search if two-phase fails
-                logger.debug("two-phase search failed, falling back to standard")
-                result_container = search_obj.search()
+        # Two-phase search for HTML (fast engines first, slow engines report
+        # over SSE) only when XOXD_TWO_PHASE_HTML is on. The standard search
+        # runs every engine once and keeps every result.
+        if output_format == 'html' and xoxd_runtime.config().two_phase_html:
+            _, sse_session_id = search_obj.search_two_phase()
+            search_obj.result_container.close()
+            result_container = search_obj.result_container
         else:
             result_container = search_obj.search()
 
@@ -829,6 +829,23 @@ def search_stream():
     return response
 
 
+@app.route('/suggest', methods=['GET'])
+def suggest():
+    """Fast typeahead from cached queries and their bge-m3 neighbours.
+
+    No autocomplete backend is called, so the answer comes from Valkey or one
+    PostgreSQL round trip (plus one embedding call for four or more
+    characters). The client asks after a short debounce and the slower
+    ``/autocompleter`` merge replaces the list when it arrives."""
+    text = sxng_request.args.get('q', '')[:200]
+    sxng_locale = sxng_request.preferences.get_value('language')
+    safesearch = int(sxng_request.preferences.get_value('safesearch') or 0)
+    items = xoxd_runtime.suggester(searx.valkeydb.client()).suggest(text, sxng_locale, safesearch)
+    response = Response(xoxd_opensearch_reply(text, items), mimetype='application/x-suggestions+json')
+    response.headers['Cache-Control'] = 'private, max-age=30'
+    return response
+
+
 @app.route('/about', methods=['GET'])
 def about():
     """Redirect to about page"""
@@ -877,8 +894,20 @@ def autocompleter():
         # get SearXNG's locale and autocomplete backend from cookie
         sxng_locale = sxng_request.preferences.get_value('language')
         backend_name = sxng_request.preferences.get_value('autocomplete')
+        safesearch = int(sxng_request.preferences.get_value('safesearch') or 0)
 
-        for result in search_autocomplete(backend_name, sug_prefix, sxng_locale):
+        # cached queries first, then the autocomplete backend, then bge-m3
+        # neighbours (xoxd_search.suggest); Valkey keeps the merged list
+        merged = xoxd_runtime.suggester(searx.valkeydb.client()).suggest(
+            sug_prefix,
+            sxng_locale,
+            safesearch,
+            upstream=lambda text, locale: search_autocomplete(backend_name, text, locale),
+        )
+        if not merged and not xoxd_runtime.config().suggest_enabled:
+            merged = search_autocomplete(backend_name, sug_prefix, sxng_locale)
+
+        for result in merged:
             # attention: this loop will change raw_text_query object and this is
             # the reason why the sug_prefix was stored before (see above)
             if result != sug_prefix:

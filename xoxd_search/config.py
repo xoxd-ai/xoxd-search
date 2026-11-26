@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Runtime configuration, read from the environment the Deployment sets.
+
+Every value has a default, so a pod without the embedding gateway still serves
+exact cache hits and SearXNG autocomplete.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import typing as t
+
+EMBED_MODEL = "bge-m3-q8_0"
+EMBED_DIMENSIONS = 1024
+
+
+def _float(env: t.Mapping[str, str], key: str, default: float) -> float:
+    raw = env.get(key, "").strip()
+    return float(raw) if raw else default
+
+
+def _int(env: t.Mapping[str, str], key: str, default: int) -> int:
+    raw = env.get(key, "").strip()
+    return int(raw) if raw else default
+
+
+def _bool(env: t.Mapping[str, str], key: str, default: bool) -> bool:
+    raw = env.get(key, "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{key} must be a boolean, got {raw!r}")
+
+
+@dataclasses.dataclass(frozen=True)
+class Config:
+    """Settings of the cache, the embedding client and the suggest endpoint."""
+
+    pg_url: str = ""
+    pg_pool_max: int = 5
+
+    # Embedding gateway (fuzzy models-switch, POST /v1/embeddings).
+    embed_url: str = ""
+    embed_model: str = EMBED_MODEL
+    embed_dimensions: int = EMBED_DIMENSIONS
+    embed_token_file: str = ""
+    embed_ca_file: str = ""
+    # The name the switch's certificate carries; the URL dials the Service.
+    embed_tls_server_name: str = "models.xoxd.ai"
+    embed_timeout: float = 0.8
+
+    # Cosine distance (1 - cosine similarity) under which a cached query
+    # answers a new one. bge-m3 vectors are unit length.
+    semantic_threshold: float = 0.08
+
+    # Suggest endpoint.
+    suggest_enabled: bool = True
+    suggest_min_chars: int = 2
+    suggest_limit: int = 8
+    suggest_min_hits: int = 2
+    suggest_cache_ttl: int = 300
+    suggest_neighbours: bool = True
+    suggest_neighbour_min_chars: int = 4
+    suggest_neighbour_threshold: float = 0.25
+    suggest_upstream_timeout: float = 0.6
+
+    # Two-phase HTML search with SSE progress. Off: slow engines would answer
+    # into a closed result container and be lost (see searx/stream.py).
+    two_phase_html: bool = False
+
+    @property
+    def embedding_enabled(self) -> bool:
+        return bool(self.embed_url)
+
+    @classmethod
+    def from_env(cls, env: t.Mapping[str, str] | None = None) -> "Config":
+        env = os.environ if env is None else env
+        cfg = cls(
+            pg_url=env.get("SEARXNG_PG_CACHE_URL", "").strip(),
+            pg_pool_max=_int(env, "XOXD_PG_POOL_MAX", cls.pg_pool_max),
+            embed_url=env.get("XOXD_EMBED_URL", "").strip(),
+            embed_model=env.get("XOXD_EMBED_MODEL", "").strip() or EMBED_MODEL,
+            embed_dimensions=_int(env, "XOXD_EMBED_DIMENSIONS", EMBED_DIMENSIONS),
+            embed_token_file=env.get("XOXD_EMBED_TOKEN_FILE", "").strip(),
+            embed_ca_file=env.get("XOXD_EMBED_CA_FILE", "").strip(),
+            embed_tls_server_name=env.get("XOXD_EMBED_TLS_SERVER_NAME", "").strip() or cls.embed_tls_server_name,
+            embed_timeout=_float(env, "XOXD_EMBED_TIMEOUT", cls.embed_timeout),
+            semantic_threshold=_float(env, "SEARXNG_PG_SEMANTIC_THRESHOLD", cls.semantic_threshold),
+            suggest_enabled=_bool(env, "XOXD_SUGGEST_ENABLED", cls.suggest_enabled),
+            suggest_min_chars=_int(env, "XOXD_SUGGEST_MIN_CHARS", cls.suggest_min_chars),
+            suggest_limit=_int(env, "XOXD_SUGGEST_LIMIT", cls.suggest_limit),
+            suggest_min_hits=_int(env, "XOXD_SUGGEST_MIN_HITS", cls.suggest_min_hits),
+            suggest_cache_ttl=_int(env, "XOXD_SUGGEST_CACHE_TTL", cls.suggest_cache_ttl),
+            suggest_neighbours=_bool(env, "XOXD_SUGGEST_NEIGHBOURS", cls.suggest_neighbours),
+            suggest_neighbour_min_chars=_int(
+                env, "XOXD_SUGGEST_NEIGHBOUR_MIN_CHARS", cls.suggest_neighbour_min_chars
+            ),
+            suggest_neighbour_threshold=_float(
+                env, "XOXD_SUGGEST_NEIGHBOUR_THRESHOLD", cls.suggest_neighbour_threshold
+            ),
+            suggest_upstream_timeout=_float(env, "XOXD_SUGGEST_UPSTREAM_TIMEOUT", cls.suggest_upstream_timeout),
+            two_phase_html=_bool(env, "XOXD_TWO_PHASE_HTML", cls.two_phase_html),
+        )
+        cfg.validate()
+        return cfg
+
+    def validate(self) -> None:
+        if self.embed_dimensions != EMBED_DIMENSIONS:
+            raise ValueError(
+                f"the cache column is halfvec({EMBED_DIMENSIONS}); XOXD_EMBED_DIMENSIONS={self.embed_dimensions}"
+            )
+        if not 0.0 < self.semantic_threshold < 1.0:
+            raise ValueError("SEARXNG_PG_SEMANTIC_THRESHOLD must be a cosine distance between 0 and 1")
+        if not 0.0 < self.suggest_neighbour_threshold < 1.0:
+            raise ValueError("XOXD_SUGGEST_NEIGHBOUR_THRESHOLD must be a cosine distance between 0 and 1")
+        if self.embed_url and not self.embed_url.startswith(("https://", "http://")):
+            raise ValueError("XOXD_EMBED_URL must be an http or https URL")
+        if self.suggest_limit < 1 or self.suggest_min_chars < 1 or self.suggest_min_hits < 1:
+            raise ValueError("suggest limits must be positive")

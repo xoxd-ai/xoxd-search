@@ -263,3 +263,19 @@ class SearchWithPlugins(Search):
         self.result_container.close()
 
         return self.result_container
+
+    def search_two_phase(self, fast_timeout: float = 2.5):
+        """Two-phase search with the plugin hooks around it.
+
+        A cache hit (``pre_search`` returns False) answers at once with no
+        engine. Otherwise the fast engines answer the page and the slow ones
+        report over SSE. The page then holds only the fast results, so the
+        search is marked partial and ``pg_cache`` does not store it."""
+        self.start_time = default_timer()
+        if not searx.plugins.STORAGE.pre_search(self.request, self):
+            searx.plugins.STORAGE.post_search(self.request, self)
+            return True, None
+        ready, session_id = super().search_two_phase(fast_timeout)
+        self._xoxd_partial = session_id is not None  # pylint: disable=attribute-defined-outside-init
+        searx.plugins.STORAGE.post_search(self.request, self)
+        return ready, session_id

@@ -256,6 +256,11 @@ plugins:
   searx.plugins.tracker_url_remover.SXNGPlugin:
     active: true
 
+  # xoxd-search: PostgreSQL result cache with the bge-m3 semantic key. It
+  # stays inactive while SEARXNG_PG_CACHE_URL is unset.
+  searx.plugins.pg_cache.SXNGPlugin:
+    active: true
+
 
 # Configuration of the "Hostnames plugin":
 #

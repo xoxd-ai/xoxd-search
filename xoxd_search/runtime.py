@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Process-wide objects: the PostgreSQL pool, the embedding client, the cache
+and the suggester. Built once on first use; every builder returns ``None`` or a
+local-only object when its backend is not configured."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import typing as t
+
+from .cache import ResultCache
+from .config import Config
+from .embed import EmbedClient
+from .suggest import Suggester
+
+log = logging.getLogger("xoxd_search.runtime")
+
+_LOCK = threading.Lock()
+_STATE: dict[str, t.Any] = {}
+
+
+def config() -> Config:
+    with _LOCK:
+        if "config" not in _STATE:
+            _STATE["config"] = Config.from_env()
+        return _STATE["config"]
+
+
+def _configure_connection(conn: t.Any) -> None:
+    # pgvector 0.8: keep scanning the HNSW graph when the WHERE filters drop
+    # candidates, so a filtered nearest-neighbour query still returns a row.
+    try:
+        conn.execute("SET hnsw.iterative_scan = relaxed_order")
+    except Exception:  # pylint: disable=broad-except
+        log.info("hnsw.iterative_scan not available; filtered scans use the default")
+
+
+def pool() -> t.Any:
+    cfg = config()
+    with _LOCK:
+        if "pool" in _STATE:
+            return _STATE["pool"]
+        _STATE["pool"] = None
+        if not cfg.pg_url:
+            log.warning("SEARXNG_PG_CACHE_URL not set; result cache and cached suggestions are off")
+            return None
+        try:
+            import psycopg_pool  # pylint: disable=import-outside-toplevel
+
+            _STATE["pool"] = psycopg_pool.ConnectionPool(
+                cfg.pg_url,
+                min_size=1,
+                max_size=cfg.pg_pool_max,
+                open=True,
+                kwargs={"autocommit": True},
+                configure=_configure_connection,
+            )
+        except Exception as exc:  # pylint: disable=broad-except
+            log.error("PG cache pool init failed: %s", exc.__class__.__name__)
+        return _STATE["pool"]
+
+
+def embedder() -> EmbedClient | None:
+    cfg = config()
+    with _LOCK:
+        if "embedder" not in _STATE:
+            _STATE["embedder"] = EmbedClient(cfg) if cfg.embedding_enabled else None
+        return _STATE["embedder"]
+
+
+def result_cache() -> ResultCache | None:
+    p = pool()
+    if p is None:
+        return None
+    with _LOCK:
+        if "cache" not in _STATE:
+            _STATE["cache"] = None
+    e = embedder()
+    with _LOCK:
+        if _STATE["cache"] is None:
+            _STATE["cache"] = ResultCache(p, e, config())
+        return _STATE["cache"]
+
+
+def suggester(valkey: t.Any = None) -> Suggester:
+    p = pool()
+    e = embedder()
+    cfg = config()
+    return Suggester(cfg, pool=p, valkey=valkey, embedder=e)
+
+
+def reset() -> None:
+    """Drop every object (tests)."""
+    with _LOCK:
+        _STATE.clear()
