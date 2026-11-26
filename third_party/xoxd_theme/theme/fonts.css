@@ -1,0 +1,47 @@
+/* Module xoxd_theme: the self-hosted faces (ruling TY1), lifted from xoxd.ai
+   src/app.css at 4fd966f. The patched Fira Code Nerd Font Mono carries the
+   headings, the wordmarks and every code surface; the files ship in fonts/
+   and the consumer serves them at /fonts/ (static/fonts/ in a SvelteKit app).
+   Inter carries the body and comes from @fontsource/inter in the consumer
+   (latin 400, 500, 600 and 700), because it is third-party and needs no copy
+   here. Every face is font-display: swap, and the metric-adjusted local
+   fallback faces make the swap a change of glyphs, not of layout. */
+@font-face {
+	font-family: 'FiraCode Nerd Font Mono';
+	src:
+		local('FiraCodeNerdFontMono-Regular'),
+		url('/fonts/FiraCodeNerdFontMono-Regular.woff2') format('woff2');
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: 'FiraCode Nerd Font Mono';
+	src:
+		local('FiraCodeNerdFontMono-Bold'),
+		url('/fonts/FiraCodeNerdFontMono-Bold.woff2') format('woff2');
+	font-weight: 700;
+	font-style: normal;
+	font-display: swap;
+}
+
+/* Metric-adjusted local fallbacks: a local face re-shaped to the webfont's
+   metrics with size-adjust plus ascent, descent and line-gap overrides. Inter
+   4.001 over Arial; the mono over Courier New (the numbers and their method
+   are recorded in xoxd.ai src/app.css). */
+@font-face {
+	font-family: 'Inter Fallback';
+	src: local('Arial'), local('Liberation Sans');
+	size-adjust: 108.13%;
+	ascent-override: 89.59%;
+	descent-override: 22.31%;
+	line-gap-override: 0%;
+}
+@font-face {
+	font-family: 'FiraCode Nerd Font Mono Fallback';
+	src: local('Courier New'), local('Liberation Mono');
+	size-adjust: 102.55%;
+	ascent-override: 90.01%;
+	descent-override: 30%;
+	line-gap-override: 0%;
+}

@@ -1,0 +1,308 @@
+/* xoxd.ai theme, active via data-theme='xoxd' on <html>. Module xoxd_theme
+ * (xoxd-ai/xoxd-theme, rulings PC8a and PC8d), lifted byte for byte from
+ * xoxd.ai src/lib/styles/theme-xoxd.css at 4fd966f except these comments and
+ * the generated markers. The colour block between the markers is emitted
+ * from theme/palette.ts by scripts/build-theme-css.mjs (bazelisk run
+ * //:build_theme_css; //test:theme_css_test gates drift), and palette.ts is
+ * generated from Appendix A of the palette spec (meta
+ * spec/xoxd-goth-palette-v2-2026-09-24.md, rulings PAL2 and PAL2a). The
+ * tokens above the markers are authored: the Goth theme's text scaling,
+ * square corners and 1px edges (ruling XC1) and the two type stacks of
+ * ruling TY1 (headings on the patched Fira Code Nerd Font Mono, body on
+ * Inter, each naming its metric-adjusted fallback face second; theme/fonts.css
+ * declares the faces). Import this file after the Skeleton stylesheets so
+ * this block wins on the attribute for everything it names. */
+[data-theme='xoxd'] {
+	--text-scaling: 1.067;
+	--spacing: 0.25rem;
+	--radius-base: 0;
+	--radius-container: 0;
+	--default-border-width: 1px;
+	--default-outline-width: 1px;
+	--default-ring-width: 1px;
+	--corner-shape-base: inherit;
+	--corner-shape-container: inherit;
+
+	/* Typography: Base (ruling TY1: body on Inter, its fallback face second) */
+	--typo-base--font-family: 'Inter', 'Inter Fallback', system-ui, -apple-system, sans-serif;
+	--typo-base--font-size: inherit;
+	--typo-base--color-light: var(--color-surface-950);
+	--typo-base--color-dark: var(--color-surface-50);
+	--typo-base--line-height: 1.6;
+	--typo-base--font-weight: normal;
+	--typo-base--font-style: normal;
+	--typo-base--letter-spacing: 0em;
+	--typo-base--font-stretch: normal;
+	--typo-base--font-kerning: auto;
+	--typo-base--text-shadow: none;
+	--typo-base--word-spacing: normal;
+	--typo-base--hyphens: none;
+	--typo-base--text-transform: none;
+
+	/* Typography: Heading (ruling TY1: the patched mono, its fallback face second) */
+	--typo-heading--font-family:
+		'FiraCode Nerd Font Mono', 'FiraCode Nerd Font Mono Fallback', ui-monospace, SFMono-Regular, Menlo, Monaco,
+		Consolas, monospace;
+	--typo-heading--font-size: inherit;
+	--typo-heading--color-light: var(--color-primary-800);
+	--typo-heading--color-dark: var(--color-primary-300);
+	--typo-heading--line-height: 1.2;
+	--typo-heading--font-weight: 600;
+	--typo-heading--font-style: normal;
+	--typo-heading--letter-spacing: -0.02em;
+	--typo-heading--font-stretch: normal;
+	--typo-heading--font-kerning: auto;
+	--typo-heading--text-shadow: none;
+	--typo-heading--word-spacing: normal;
+	--typo-heading--hyphens: none;
+	--typo-heading--text-transform: none;
+
+	/* Typography: Anchor */
+	--typo-anchor--font-family: inherit;
+	--typo-anchor--font-size: inherit;
+	--typo-anchor--color-light: var(--color-primary-500);
+	--typo-anchor--color-dark: var(--color-primary-400);
+	--typo-anchor--line-height: inherit;
+	--typo-anchor--font-weight: inherit;
+	--typo-anchor--font-style: inherit;
+	--typo-anchor--letter-spacing: inherit;
+	--typo-anchor--font-stretch: inherit;
+	--typo-anchor--font-kerning: inherit;
+	--typo-anchor--text-shadow: none;
+	--typo-anchor--word-spacing: inherit;
+	--typo-anchor--hyphens: inherit;
+	--typo-anchor--text-transform: inherit;
+	--typo-anchor--text-decoration-line: none;
+	--typo-anchor--text-decoration-color: currentColor;
+	--typo-anchor--text-decoration-style: solid;
+	--typo-anchor--text-decoration-thickness: auto;
+	--typo-anchor--text-underline-offset: auto;
+	--typo-anchor--text-underline-position: auto;
+	--typo-anchor--hover--color-light: var(--color-primary-600);
+	--typo-anchor--hover--color-dark: var(--color-primary-300);
+	--typo-anchor--hover--text-decoration-line: underline;
+	--typo-anchor--hover--text-decoration-color: currentColor;
+	--typo-anchor--hover--text-decoration-style: solid;
+	--typo-anchor--hover--text-decoration-thickness: auto;
+	--typo-anchor--hover--text-underline-offset: auto;
+	--typo-anchor--hover--text-underline-position: auto;
+	--typo-anchor--active--color-light: var(--color-primary-700);
+	--typo-anchor--active--color-dark: var(--color-primary-200);
+	--typo-anchor--active--text-decoration-line: underline;
+	--typo-anchor--active--text-decoration-color: currentColor;
+	--typo-anchor--active--text-decoration-style: solid;
+	--typo-anchor--active--text-decoration-thickness: auto;
+	--typo-anchor--active--text-underline-offset: auto;
+	--typo-anchor--active--text-underline-position: auto;
+	--typo-anchor--focus--color-light: var(--color-primary-600);
+	--typo-anchor--focus--color-dark: var(--color-primary-300);
+	--typo-anchor--focus--text-decoration-line: underline;
+	--typo-anchor--focus--text-decoration-color: currentColor;
+	--typo-anchor--focus--text-decoration-style: solid;
+	--typo-anchor--focus--text-decoration-thickness: auto;
+	--typo-anchor--focus--text-underline-offset: auto;
+	--typo-anchor--focus--text-underline-position: auto;
+
+	/* Root background. Skeleton 5 paints <html> from --color-root-bg-light and
+	   --color-root-bg-dark; the Skeleton 4 names for the same two slots were
+	   --body-background-color and --body-background-color-dark. Names only:
+	   both values are the same surface shades this theme already declared. */
+	--color-root-bg-light: var(--color-surface-50);
+	--color-root-bg-dark: var(--color-surface-950);
+
+	/* Brand */
+	--color-brand-light: var(--color-primary-500);
+	--color-brand-contrast-light: var(--color-primary-contrast-500);
+	--color-brand-dark: var(--color-primary-400);
+	--color-brand-contrast-dark: var(--color-primary-contrast-400);
+
+	/* BEGIN generated from theme/palette.ts by scripts/build-theme-css.mjs */
+	/* primary */
+	--color-primary-50: oklch(97% 0.0146 18deg);
+	--color-primary-100: oklch(93% 0.0354 18deg);
+	--color-primary-200: oklch(84% 0.0882 18deg);
+	--color-primary-300: oklch(73% 0.1666 18deg);
+	--color-primary-400: oklch(62% 0.24 18deg);
+	--color-primary-500: oklch(53.6% 0.2147 18deg);
+	--color-primary-600: oklch(47% 0.1882 18deg);
+	--color-primary-700: oklch(40% 0.1602 18deg);
+	--color-primary-800: oklch(33% 0.1322 18deg);
+	--color-primary-900: oklch(27% 0.1081 18deg);
+	--color-primary-950: oklch(21% 0.0841 18deg);
+	--color-primary-contrast-dark: var(--color-primary-950);
+	--color-primary-contrast-light: var(--color-primary-50);
+	--color-primary-contrast-50: var(--color-primary-contrast-dark);
+	--color-primary-contrast-100: var(--color-primary-contrast-dark);
+	--color-primary-contrast-200: var(--color-primary-contrast-dark);
+	--color-primary-contrast-300: var(--color-primary-contrast-dark);
+	--color-primary-contrast-400: var(--color-primary-contrast-dark);
+	--color-primary-contrast-500: var(--color-primary-contrast-light);
+	--color-primary-contrast-600: var(--color-primary-contrast-light);
+	--color-primary-contrast-700: var(--color-primary-contrast-light);
+	--color-primary-contrast-800: var(--color-primary-contrast-light);
+	--color-primary-contrast-900: var(--color-primary-contrast-light);
+	--color-primary-contrast-950: var(--color-primary-contrast-light);
+	/* secondary */
+	--color-secondary-50: oklch(97% 0.008 250deg);
+	--color-secondary-100: oklch(91.1% 0.02 250deg);
+	--color-secondary-200: oklch(85.2% 0.045 250deg);
+	--color-secondary-300: oklch(79.3% 0.07 250deg);
+	--color-secondary-400: oklch(73.4% 0.095 250deg);
+	--color-secondary-500: oklch(67.5% 0.1 250deg);
+	--color-secondary-600: oklch(58% 0.09 250deg);
+	--color-secondary-700: oklch(50% 0.075 250deg);
+	--color-secondary-800: oklch(42% 0.06 250deg);
+	--color-secondary-900: oklch(35% 0.045 250deg);
+	--color-secondary-950: oklch(28% 0.03 250deg);
+	--color-secondary-contrast-dark: var(--color-secondary-950);
+	--color-secondary-contrast-light: var(--color-secondary-50);
+	--color-secondary-contrast-50: var(--color-secondary-contrast-dark);
+	--color-secondary-contrast-100: var(--color-secondary-contrast-dark);
+	--color-secondary-contrast-200: var(--color-secondary-contrast-dark);
+	--color-secondary-contrast-300: var(--color-secondary-contrast-dark);
+	--color-secondary-contrast-400: var(--color-secondary-contrast-dark);
+	--color-secondary-contrast-500: var(--color-secondary-contrast-dark);
+	--color-secondary-contrast-600: var(--color-secondary-contrast-light);
+	--color-secondary-contrast-700: var(--color-secondary-contrast-light);
+	--color-secondary-contrast-800: var(--color-secondary-contrast-light);
+	--color-secondary-contrast-900: var(--color-secondary-contrast-light);
+	--color-secondary-contrast-950: var(--color-secondary-contrast-light);
+	/* tertiary */
+	--color-tertiary-50: oklch(97% 0.0182 307.7deg);
+	--color-tertiary-100: oklch(86.08% 0.04 307.7deg);
+	--color-tertiary-200: oklch(75.16% 0.1 307.7deg);
+	--color-tertiary-300: oklch(64.24% 0.16 307.7deg);
+	--color-tertiary-400: oklch(53.32% 0.2 307.7deg);
+	--color-tertiary-500: oklch(42.4% 0.169 307.7deg);
+	--color-tertiary-600: oklch(37% 0.15 307.7deg);
+	--color-tertiary-700: oklch(31% 0.13 307.7deg);
+	--color-tertiary-800: oklch(26% 0.11 307.7deg);
+	--color-tertiary-900: oklch(21% 0.08 307.7deg);
+	--color-tertiary-950: oklch(16% 0.06 307.7deg);
+	--color-tertiary-contrast-dark: var(--color-tertiary-950);
+	--color-tertiary-contrast-light: var(--color-tertiary-50);
+	--color-tertiary-contrast-50: var(--color-tertiary-contrast-dark);
+	--color-tertiary-contrast-100: var(--color-tertiary-contrast-dark);
+	--color-tertiary-contrast-200: var(--color-tertiary-contrast-dark);
+	--color-tertiary-contrast-300: var(--color-tertiary-contrast-dark);
+	--color-tertiary-contrast-400: var(--color-tertiary-contrast-light);
+	--color-tertiary-contrast-500: var(--color-tertiary-contrast-light);
+	--color-tertiary-contrast-600: var(--color-tertiary-contrast-light);
+	--color-tertiary-contrast-700: var(--color-tertiary-contrast-light);
+	--color-tertiary-contrast-800: var(--color-tertiary-contrast-light);
+	--color-tertiary-contrast-900: var(--color-tertiary-contrast-light);
+	--color-tertiary-contrast-950: var(--color-tertiary-contrast-light);
+	/* success */
+	--color-success-50: oklch(96% 0.02 142.5deg);
+	--color-success-100: oklch(92% 0.04 142.5deg);
+	--color-success-200: oklch(83% 0.1 142.5deg);
+	--color-success-300: oklch(72% 0.16 142.5deg);
+	--color-success-400: oklch(60% 0.2 142.5deg);
+	--color-success-500: oklch(46.6% 0.1585 142.5deg);
+	--color-success-600: oklch(41% 0.1394 142.5deg);
+	--color-success-700: oklch(36% 0.12 142.5deg);
+	--color-success-800: oklch(31% 0.1 142.5deg);
+	--color-success-900: oklch(26% 0.08 142.5deg);
+	--color-success-950: oklch(21% 0.06 142.5deg);
+	--color-success-contrast-dark: var(--color-success-950);
+	--color-success-contrast-light: var(--color-success-50);
+	--color-success-contrast-50: var(--color-success-contrast-dark);
+	--color-success-contrast-100: var(--color-success-contrast-dark);
+	--color-success-contrast-200: var(--color-success-contrast-dark);
+	--color-success-contrast-300: var(--color-success-contrast-dark);
+	--color-success-contrast-400: var(--color-success-contrast-dark);
+	--color-success-contrast-500: var(--color-success-contrast-light);
+	--color-success-contrast-600: var(--color-success-contrast-light);
+	--color-success-contrast-700: var(--color-success-contrast-light);
+	--color-success-contrast-800: var(--color-success-contrast-light);
+	--color-success-contrast-900: var(--color-success-contrast-light);
+	--color-success-contrast-950: var(--color-success-contrast-light);
+	/* warning */
+	--color-warning-50: oklch(97% 0.02 98.8deg);
+	--color-warning-100: oklch(94.02% 0.06 98.8deg);
+	--color-warning-200: oklch(91.04% 0.12 98.8deg);
+	--color-warning-300: oklch(88.06% 0.17 98.8deg);
+	--color-warning-400: oklch(85.08% 0.1762 98.8deg);
+	--color-warning-500: oklch(82.1% 0.17 98.8deg);
+	--color-warning-600: oklch(71% 0.147 98.8deg);
+	--color-warning-700: oklch(62% 0.1283 98.8deg);
+	--color-warning-800: oklch(53% 0.1097 98.8deg);
+	--color-warning-900: oklch(44% 0.0911 98.8deg);
+	--color-warning-950: oklch(35% 0.0724 98.8deg);
+	--color-warning-contrast-dark: var(--color-warning-950);
+	--color-warning-contrast-light: var(--color-warning-50);
+	--color-warning-contrast-50: var(--color-warning-contrast-dark);
+	--color-warning-contrast-100: var(--color-warning-contrast-dark);
+	--color-warning-contrast-200: var(--color-warning-contrast-dark);
+	--color-warning-contrast-300: var(--color-warning-contrast-dark);
+	--color-warning-contrast-400: var(--color-warning-contrast-dark);
+	--color-warning-contrast-500: var(--color-warning-contrast-dark);
+	--color-warning-contrast-600: var(--color-warning-contrast-dark);
+	--color-warning-contrast-700: var(--color-warning-contrast-light);
+	--color-warning-contrast-800: var(--color-warning-contrast-light);
+	--color-warning-contrast-900: var(--color-warning-contrast-light);
+	--color-warning-contrast-950: var(--color-warning-contrast-light);
+	/* error */
+	--color-error-50: oklch(97% 0.0164 351deg);
+	--color-error-100: oklch(93% 0.0398 351deg);
+	--color-error-200: oklch(84% 0.0995 351deg);
+	--color-error-300: oklch(73% 0.18 351deg);
+	--color-error-400: oklch(62% 0.24 351deg);
+	--color-error-500: oklch(53.6% 0.22 351deg);
+	--color-error-600: oklch(47% 0.1928 351deg);
+	--color-error-700: oklch(40% 0.1642 351deg);
+	--color-error-800: oklch(33% 0.1354 351deg);
+	--color-error-900: oklch(27% 0.1108 351deg);
+	--color-error-950: oklch(21% 0.0862 351deg);
+	--color-error-contrast-dark: var(--color-error-950);
+	--color-error-contrast-light: var(--color-error-50);
+	--color-error-contrast-50: var(--color-error-contrast-dark);
+	--color-error-contrast-100: var(--color-error-contrast-dark);
+	--color-error-contrast-200: var(--color-error-contrast-dark);
+	--color-error-contrast-300: var(--color-error-contrast-dark);
+	--color-error-contrast-400: var(--color-error-contrast-dark);
+	--color-error-contrast-500: var(--color-error-contrast-light);
+	--color-error-contrast-600: var(--color-error-contrast-light);
+	--color-error-contrast-700: var(--color-error-contrast-light);
+	--color-error-contrast-800: var(--color-error-contrast-light);
+	--color-error-contrast-900: var(--color-error-contrast-light);
+	--color-error-contrast-950: var(--color-error-contrast-light);
+	/* surface */
+	--color-surface-50: oklch(97% 0.012 305deg);
+	--color-surface-100: oklch(94% 0.014 305deg);
+	--color-surface-200: oklch(88% 0.016 305deg);
+	--color-surface-300: oklch(80% 0.018 305deg);
+	--color-surface-400: oklch(70% 0.02 305deg);
+	--color-surface-500: oklch(55% 0.022 305deg);
+	--color-surface-600: oklch(40% 0.02 305deg);
+	--color-surface-700: oklch(28% 0.018 305deg);
+	--color-surface-800: oklch(18% 0.016 305deg);
+	--color-surface-900: oklch(12% 0.014 305deg);
+	--color-surface-950: oklch(8% 0.012 305deg);
+	--color-surface-contrast-dark: var(--color-surface-950);
+	--color-surface-contrast-light: var(--color-surface-50);
+	--color-surface-contrast-50: var(--color-surface-contrast-dark);
+	--color-surface-contrast-100: var(--color-surface-contrast-dark);
+	--color-surface-contrast-200: var(--color-surface-contrast-dark);
+	--color-surface-contrast-300: var(--color-surface-contrast-dark);
+	--color-surface-contrast-400: var(--color-surface-contrast-dark);
+	--color-surface-contrast-500: var(--color-surface-contrast-light);
+	--color-surface-contrast-600: var(--color-surface-contrast-light);
+	--color-surface-contrast-700: var(--color-surface-contrast-light);
+	--color-surface-contrast-800: var(--color-surface-contrast-light);
+	--color-surface-contrast-900: var(--color-surface-contrast-light);
+	--color-surface-contrast-950: var(--color-surface-contrast-light);
+	/* END generated */
+}
+
+/* Layout tokens (rulings SH1 and HW1, 2026-09-24): one page shell, one prose
+ * measure and one section rhythm. They sit on :root, outside the theme block,
+ * because a layout token belongs to the page, not to a palette. The consumers
+ * are the four shell selectors in theme/base.css (.site-header__inner,
+ * .page-shell, .site-footer__inner, .hero__inner); //test:theme_css_test
+ * refuses a second --page-shell declaration anywhere in the module. */
+:root {
+	--page-shell: min(100% - 2rem, 72rem);
+	--prose-measure: 66ch;
+	--section-rhythm: clamp(3rem, 6vw, 4rem);
+}

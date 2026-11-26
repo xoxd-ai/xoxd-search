@@ -1,0 +1,12 @@
+xoxd-theme
+
+The theme (theme/theme-xoxd.css, theme/palette.ts) is a derivation of the Goth
+theme from Jess Sullivan's blog, measured, corrected and re-anchored in the
+palette spec in the private Great-Falls-Tool-Bus/meta repository
+(spec/xoxd-goth-palette-v2-2026-09-24.md, Appendix A).
+
+fonts/FiraCodeNerdFontMono-{Regular,Bold}.woff2 are a subset of Fira Code
+Nerd Font Mono (Nerd Fonts 3.3.0, Fira Code 6.002), made by xoxd.ai
+scripts/subset-firacode-nerd-font.sh, under the SIL Open Font License 1.1
+(fonts/OFL.txt). Inter is not carried here; consumers use @fontsource/inter
+(SIL Open Font License 1.1).

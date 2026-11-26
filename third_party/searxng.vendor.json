@@ -1,0 +1,43 @@
+{
+  "name": "searxng",
+  "upstream": "https://github.com/searxng/searxng",
+  "commit": "fd29de6c55e81524172744d9f36917c271dd01b9",
+  "commit_date": "2026-09-02T14:26:22+02:00",
+  "paths": [
+    "LICENSE",
+    "container/entrypoint.sh",
+    "requirements-server.txt",
+    "requirements.txt",
+    "searx"
+  ],
+  "archive": {
+    "command": "git archive --format=tar fd29de6c55e81524172744d9f36917c271dd01b9 searx requirements.txt requirements-server.txt LICENSE container/entrypoint.sh",
+    "sha256": "4652da757f8480836961af41b34b3d7c4a52052ae6fad4c25225c0886e503b0c"
+  },
+  "file_manifest": "third_party/searxng.upstream.sha256",
+  "file_manifest_sha256": "5e56eaf4e542f7b731deb48e1f28a9346b01e93a7700cc33d45e558190f093bb",
+  "license": "AGPL-3.0-or-later",
+  "overlay_from": {
+    "repository": "https://github.com/Jesssullivan/searxng",
+    "branch": "k8s-overlay-v2",
+    "head": "29b6ce2a1b",
+    "base": "e12b722ddc0ce75980e639246bdce83ceebdd102"
+  },
+  "overlay_files": [
+    "searx/botdetection/ip_limit.py",
+    "searx/botdetection/valkeydb.py",
+    "searx/plugins/pg_cache.py",
+    "searx/plugins/xoxd_suggest.py",
+    "searx/search/__init__.py",
+    "searx/settings.yml",
+    "searx/static/themes/simple/js/xoxd-suggest.js",
+    "searx/static/themes/simple/css/xoxd-theme.css",
+    "searx/stream.py",
+    "searx/templates/simple/base.html",
+    "searx/templates/simple/head_extra.html",
+    "searx/templates/simple/index.html",
+    "searx/templates/simple/results.html",
+    "searx/valkeydb.py",
+    "searx/webapp.py"
+  ]
+}

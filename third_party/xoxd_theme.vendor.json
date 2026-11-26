@@ -1,0 +1,21 @@
+{
+  "name": "xoxd_theme",
+  "upstream": "https://github.com/xoxd-ai/xoxd-theme",
+  "commit": "4161de6037454a11c1127f1a470456ab4f2d49d4",
+  "module_version": "0.1.0",
+  "paths": [
+    "NOTICE",
+    "fonts/FiraCodeNerdFontMono-Bold.woff2",
+    "fonts/FiraCodeNerdFontMono-Regular.woff2",
+    "fonts/OFL.txt",
+    "theme/fonts.css",
+    "theme/theme-xoxd.css",
+    "xoxd-theme.json"
+  ],
+  "archive": {
+    "command": "git archive --format=tar 4161de6037454a11c1127f1a470456ab4f2d49d4 theme/theme-xoxd.css theme/fonts.css fonts/FiraCodeNerdFontMono-Regular.woff2 fonts/FiraCodeNerdFontMono-Bold.woff2 fonts/OFL.txt NOTICE xoxd-theme.json",
+    "sha256": "97868f13d9aa1694d2372b7d81f0e2fa375af7ecca0a24efd307127ea2552681"
+  },
+  "file_manifest": "third_party/xoxd_theme.upstream.sha256",
+  "license": "fonts under SIL Open Font License 1.1 (fonts/OFL.txt); theme per NOTICE"
+}
