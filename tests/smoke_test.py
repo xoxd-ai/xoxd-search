@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Smoke: one search's path through the cache and the typeahead, end to end on fakes.
+
+A first asker searches; the engines run once and the cache stores the answer
+with its bge-m3 vector. A second asker types a paraphrase: the typeahead offers
+the cached query after it has been hit, and the paraphrase itself is answered
+from the cache with no engine run. The overlay sources must compile and must
+call only names that xoxd_search defines.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import py_compile
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).absolute().parents[1]
+sys.path.insert(0, str(Path(__file__).absolute().parent))
+
+from fakes import FakeDB, FakeGateway, FakeValkey, axis  # noqa: E402
+
+import xoxd_search.cache as cache_mod  # noqa: E402
+import xoxd_search.migrate as migrate_mod  # noqa: E402
+import xoxd_search.runtime as runtime_mod  # noqa: E402
+import xoxd_search.suggest as suggest_mod  # noqa: E402
+from xoxd_search.config import Config  # noqa: E402
+from xoxd_search.embed import EmbedClient  # noqa: E402
+
+OVERLAY_PY = [
+    "searx/plugins/pg_cache.py",
+    "searx/search/__init__.py",
+    "searx/stream.py",
+    "searx/valkeydb.py",
+    "searx/botdetection/valkeydb.py",
+    "searx/botdetection/ip_limit.py",
+    "searx/webapp.py",
+]
+
+
+def test_one_execution_then_stored_answers():
+    db = FakeDB()
+    with db.connection() as conn:
+        migrate_mod.apply(conn)
+    table = {
+        "how to bake sourdough": axis(7),
+        "sourdough baking guide": axis(7, tilt=0.15, j=8),
+        "sour": axis(7, tilt=0.4, j=9),
+    }
+    gw = FakeGateway(table)
+    cfg = Config.from_env(
+        {
+            "SEARXNG_PG_CACHE_URL": "postgresql://fake",
+            "XOXD_EMBED_URL": "https://models-switch.models.svc:8443/v1/embeddings",
+        }
+    )
+    emb = EmbedClient(cfg, transport=gw)
+    rc = cache_mod.ResultCache(db, emb, cfg)
+    engine_runs = 0
+
+    def search(q):
+        nonlocal engine_runs
+        p = cache_mod.SearchParams(q, "general", "en", 1, 0)
+        found = rc.lookup(p)
+        if found.results is not None:
+            return found.kind, found.results
+        engine_runs += 1
+        results = [{"url": "https://bread.test", "title": "Sourdough"}]
+        rc.store(p, results, found.embedding)
+        return "engines", results
+
+    assert search("how to bake sourdough")[0] == "engines"
+    assert search("how to bake sourdough")[0] == "exact"
+    kind, results = search("sourdough baking guide")
+    assert kind == "semantic" and results[0]["url"] == "https://bread.test"
+    assert engine_runs == 1
+
+    vk = FakeValkey()
+    sug = suggest_mod.Suggester(cfg, pool=db, valkey=vk, embedder=emb)
+    assert sug.suggest("how to", "en") == ["how to bake sourdough"]
+    assert sug.suggest("sour", "en") == ["how to bake sourdough"]  # neighbour of the cached query
+    body = json.loads(suggest_mod.opensearch_reply("sour", sug.suggest("sour", "en")))
+    assert body == ["sour", ["how to bake sourdough"]]
+
+
+def test_runtime_builds_nothing_without_backends(monkeypatch):
+    monkeypatch.delenv("SEARXNG_PG_CACHE_URL", raising=False)
+    monkeypatch.delenv("XOXD_EMBED_URL", raising=False)
+    runtime_mod.reset()
+    try:
+        assert runtime_mod.pool() is None
+        assert runtime_mod.embedder() is None
+        assert runtime_mod.result_cache() is None
+        assert runtime_mod.suggester().suggest("anything") == []
+    finally:
+        runtime_mod.reset()
+
+
+def test_overlay_sources_compile(tmp_path):
+    for rel in OVERLAY_PY:
+        py_compile.compile(str(ROOT / "third_party/searxng" / rel), cfile=str(tmp_path / "x.pyc"), doraise=True)
+
+
+def test_overlay_calls_only_defined_xoxd_names():
+    modules = {
+        "xoxd_search.runtime": runtime_mod,
+        "xoxd_search.cache": cache_mod,
+        "xoxd_search.suggest": suggest_mod,
+        "xoxd_search": __import__("xoxd_search"),
+    }
+    for rel in ("searx/plugins/pg_cache.py", "searx/webapp.py"):
+        tree = ast.parse((ROOT / "third_party/searxng" / rel).read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("xoxd_search"):
+                mod = modules[node.module]
+                for alias in node.names:
+                    if node.module == "xoxd_search":
+                        __import__(f"xoxd_search.{alias.name}")
+                    else:
+                        assert hasattr(mod, alias.name), f"{rel}: {node.module}.{alias.name}"
+    webapp = (ROOT / "third_party/searxng/searx/webapp.py").read_text()
+    for name in ("xoxd_runtime.suggester(", "xoxd_runtime.config()", "@app.route('/suggest'"):
+        assert name in webapp
+    assert "falling back to standard" not in webapp

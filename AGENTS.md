@@ -1,0 +1,62 @@
+# AGENTS.md: xoxd-search
+
+SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
+
+## Read first
+
+- This repository adopts GloriousFlywheel. Read `GROUND.md` at GloriousFlywheel
+  main before anything else. Its rules outrank this file.
+- Jess's rulings for this build are on TIN-8889: "Onion + bridge" and
+  "search.xoxd.ai".
+
+## What is here
+
+| Path | What it holds |
+|---|---|
+| `third_party/searxng/` | SearXNG at upstream `fd29de6c55`, with the overlay applied |
+| `third_party/searxng.vendor.json` | The pin, the archive sha256 and the list of overlay files |
+| `third_party/searxng.upstream.sha256` | The sha256 of every pristine upstream file |
+| `third_party/xoxd_theme/` | xoxd-theme `4161de6`: tokens, faces and fonts, byte for byte |
+| `xoxd_search/` | Result cache, embedding client, typeahead and migrations. It imports nothing from `searx` |
+| `theme/` | The SearXNG mapping onto the xoxd tokens and the typeahead script |
+| `image/` | The rules_oci image |
+| `tests/` | pytest, one Bazel `py_test` per file, and `//tests:smoke_test` |
+| `.github/lanes.json` | The GF ActionPlan/v5 rows. There is no GitHub Actions workflow |
+
+## Rules
+
+- Vendored trees change only through `tools/vendor.sh` from a local git
+  checkout, in a commit of their own. `//tests:vendor_test` fails when a file
+  outside `overlay_files` differs from the manifest.
+- An overlay change to an upstream file adds that file to `overlay_files`.
+- The cache schema changes only by a new file in `xoxd_search/migrations/`.
+  An applied migration is never edited: the runner refuses a changed sha256.
+- The embedding space is bge-m3 (`bge-m3-q8_0`), 1024 dimensions, halfvec,
+  HNSW cosine. A different model needs a new column, a migration and a new
+  `embed_model` value, never a silent swap.
+- The page loads no third-party font, script or stylesheet. `//tests:theme_test`
+  refuses a remote `url()` or an `@import`.
+- No dataset or model download on sting. No GitHub hosted runner.
+- Commits are signed with the configured identity and cite TIN-8889. No AI
+  attribution.
+
+## Checks
+
+```bash
+bazel test --config=offline //tests:all   # resolves from the repository cache only
+bazel build //image:image                 # pulls the base by digest; run it on the GF cell
+```
+
+## Runtime contract
+
+The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
+
+| Variable | Meaning |
+|---|---|
+| `SEARXNG_PG_CACHE_URL` | The cache database. Unset: cache and cached suggestions are off |
+| `XOXD_EMBED_URL` | `https://models-switch.models.svc.cluster.local:8443/v1/embeddings` |
+| `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
+| `XOXD_EMBED_TOKEN_FILE` | The `searxng-cache` caller key, mounted from a Secret |
+| `XOXD_EMBED_CA_FILE` | The CA of the switch's in-cluster TLS listener |
+| `XOXD_SUGGEST_MIN_HITS` | Searches a cached query needs before the typeahead offers it, default 2 |
+| `XOXD_TWO_PHASE_HTML` | `false`. The SSE path loses slow-engine results (see `searx/stream.py`) |

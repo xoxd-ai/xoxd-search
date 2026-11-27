@@ -1,0 +1,21 @@
+# The search.xoxd.ai stylesheet: vendored xoxd_theme tokens and faces, then
+# the SearXNG mapping. Served at /static/themes/simple/xoxd/.
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "searxng-xoxd.css",
+    "xoxd-suggest.js",
+])
+
+genrule(
+    name = "xoxd_css",
+    srcs = [
+        "//third_party:xoxd_theme/theme/theme-xoxd.css",
+        "//third_party:xoxd_theme/theme/fonts.css",
+        "searxng-xoxd.css",
+    ],
+    outs = ["xoxd.css"],
+    cmd = "$(execpath //tools:build_theme) $@ $(execpath //third_party:xoxd_theme/theme/theme-xoxd.css) $(execpath //third_party:xoxd_theme/theme/fonts.css) $(execpath searxng-xoxd.css)",
+    tools = ["//tools:build_theme"],
+)

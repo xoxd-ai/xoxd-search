@@ -1,0 +1,40 @@
+{
+  "$comment": "GloriousFlywheel ActionPlan/v5 for xoxd-search (TIN-8889). The GF cell runs these rows; there is no GitHub Actions workflow.",
+  "schema_version": 5,
+  "actions": {
+    "tests": {
+      "command": "test",
+      "targets": [
+        "//tests:cache_test",
+        "//tests:settings_test",
+        "//tests:suggest_test",
+        "//tests:theme_test",
+        "//tests:vendor_test"
+      ],
+      "capability": "rbe-linux-x86_64",
+      "result": {
+        "mode": "status-only"
+      }
+    },
+    "smoke": {
+      "command": "test",
+      "targets": [
+        "//tests:smoke_test"
+      ],
+      "capability": "rbe-linux-x86_64",
+      "result": {
+        "mode": "status-only"
+      }
+    },
+    "image": {
+      "command": "build",
+      "targets": [
+        "//image:image"
+      ],
+      "capability": "rbe-linux-x86_64",
+      "result": {
+        "mode": "status-only"
+      }
+    }
+  }
+}

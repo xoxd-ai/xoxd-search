@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""In-memory stand-ins for PostgreSQL, Valkey and the embedding gateway.
+
+FakeDB answers exactly the statements xoxd_search sends (it matches them by
+identity against the module constants) over a dict of rows, so the tests check
+the filters and the ordering those statements ask for, not a mock's echo.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import math
+import re
+import typing as t
+
+from xoxd_search import cache, migrate, suggest
+
+
+def parse_vec(text: str | None) -> list[float] | None:
+    if text is None:
+        return None
+    return [float(x) for x in text.strip("[]").split(",")]
+
+
+def cosine_distance(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return 1.0 - dot / (na * nb)
+
+
+def unit(vec: list[float]) -> list[float]:
+    n = math.sqrt(sum(x * x for x in vec))
+    return [x / n for x in vec]
+
+
+def axis(i: int, dims: int = 1024, tilt: float = 0.0, j: int | None = None) -> list[float]:
+    """A unit vector along axis i, tilted toward axis j by ``tilt``."""
+    v = [0.0] * dims
+    v[i] = 1.0
+    if j is not None:
+        v[j] = tilt
+    return unit(v)
+
+
+class Result:
+    def __init__(self, rows: list[tuple] | None = None):
+        self.rows = rows or []
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return list(self.rows)
+
+
+class FakeDB:
+    def __init__(self):
+        self.rows: dict[str, dict[str, t.Any]] = {}
+        self.ledger: dict[int, str] = {}
+        self.statements: list[str] = []
+        self.locks: list[str] = []
+
+    @contextlib.contextmanager
+    def connection(self):
+        yield FakeConn(self)
+
+
+class FakeConn:
+    def __init__(self, db: FakeDB):
+        self.db = db
+
+    @contextlib.contextmanager
+    def transaction(self):
+        yield self
+
+    def execute(self, sql: str, params: t.Any = None) -> Result:  # noqa: C901
+        db = self.db
+        db.statements.append(sql)
+        if sql == cache.EXACT_SQL:
+            (key,) = params
+            row = db.rows.get(key)
+            if row and row["live"]:
+                return Result([(json.dumps(row["results"]), row["count"])])
+            return Result()
+        if sql == cache.HIT_SQL:
+            (key,) = params
+            if key in db.rows:
+                db.rows[key]["hits"] += 1
+            return Result()
+        if sql == cache.SEMANTIC_SQL:
+            vec = parse_vec(params["vec"])
+            cands = []
+            for key, row in db.rows.items():
+                if (
+                    row["vec"] is not None
+                    and row["live"]
+                    and row["model"] == params["model"]
+                    and row["categories"] == params["categories"]
+                    and row["language"] == params["language"]
+                    and row["pageno"] == params["pageno"]
+                    and row["safesearch"] == params["safesearch"]
+                ):
+                    cands.append((cosine_distance(row["vec"], vec), key, row))
+            cands.sort(key=lambda c: c[0])
+            return Result([(k, json.dumps(r["results"]), r["count"], d) for d, k, r in cands[:1]])
+        if sql == cache.STORE_SQL:
+            p = params
+            old = db.rows.get(p["key"], {})
+            vec = parse_vec(p["vec"])
+            db.rows[p["key"]] = {
+                "query": p["query"],
+                "categories": p["categories"],
+                "language": p["language"],
+                "pageno": p["pageno"],
+                "safesearch": p["safesearch"],
+                "count": p["count"],
+                "results": json.loads(p["results"]),
+                "vec": vec if vec is not None else old.get("vec"),
+                "model": p["model"] if p["model"] is not None else old.get("model"),
+                "ttl": p["ttl"],
+                "hits": old.get("hits", 0),
+                "live": True,
+            }
+            return Result()
+        if sql == suggest.PREFIX_SQL:
+            pattern = params["prefix"]
+            assert pattern.endswith("%")
+            raw = re.sub(r"\\(.)", r"\1", pattern[:-1])
+            groups: dict[str, list[dict]] = {}
+            for row in db.rows.values():
+                q = row["query"].lower()
+                if (
+                    q.startswith(raw)
+                    and (params["language"] == "all" or row["language"] in (params["language"], "all"))
+                    and row["safesearch"] >= params["safesearch"]
+                ):
+                    groups.setdefault(q, []).append(row)
+            out = []
+            for low, rows in groups.items():
+                hits = sum(r["hits"] for r in rows)
+                if hits >= params["min_hits"]:
+                    out.append((min(r["query"] for r in rows), hits, low))
+            out.sort(key=lambda o: (-o[1], o[2]))
+            return Result([(q, h) for q, h, _ in out[: params["limit"]]])
+        if sql == suggest.NEIGHBOUR_SQL:
+            vec = parse_vec(params["vec"])
+            near = []
+            for row in db.rows.values():
+                if row["vec"] is None or row["model"] != params["model"] or row["safesearch"] < params["safesearch"]:
+                    continue
+                near.append((cosine_distance(row["vec"], vec), row))
+            near.sort(key=lambda n: n[0])
+            near = near[:32]
+            return Result(
+                [
+                    (r["query"], d)
+                    for d, r in near
+                    if d < params["threshold"] and r["hits"] >= params["min_hits"]
+                ]
+            )
+        # migrations
+        if sql.startswith("SELECT pg_advisory_lock"):
+            db.locks.append("lock")
+            return Result()
+        if sql.startswith("SELECT pg_advisory_unlock"):
+            db.locks.append("unlock")
+            return Result()
+        if sql == migrate.LEDGER_SQL:
+            return Result()
+        if sql.startswith("SELECT version, sha256 FROM xoxd_schema_migrations"):
+            return Result(sorted(db.ledger.items()))
+        if sql.startswith("INSERT INTO xoxd_schema_migrations"):
+            version, _name, sha = params
+            db.ledger[version] = sha
+            return Result()
+        # A migration body: recorded, not interpreted.
+        return Result()
+
+
+class FakeValkey:
+    def __init__(self):
+        self.data: dict[str, tuple[int, str]] = {}
+        self.gets = 0
+
+    def get(self, key):
+        self.gets += 1
+        hit = self.data.get(key)
+        return hit[1].encode() if hit else None
+
+    def setex(self, key, ttl, value):
+        self.data[key] = (ttl, value)
+
+
+class FakeGateway:
+    """The models-switch /v1/embeddings route, answering from a table."""
+
+    def __init__(self, table: dict[str, list[float]], fail: bool = False):
+        self.table = table
+        self.fail = fail
+        self.requests: list[tuple[str, dict, dict]] = []
+
+    def __call__(self, url, body, headers, timeout):
+        payload = json.loads(body)
+        self.requests.append((url, payload, headers))
+        if self.fail:
+            raise TimeoutError("gateway timed out")
+        vec = self.table[payload["input"][0]]
+        return json.dumps(
+            {
+                "model": payload["model"],
+                "object": "list",
+                "usage": {"prompt_tokens": 3, "total_tokens": 3},
+                "data": [{"embedding": vec, "index": 0, "object": "embedding"}],
+            }
+        ).encode()

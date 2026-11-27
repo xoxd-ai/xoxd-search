@@ -1,0 +1,51 @@
+"""xoxd-search: SearXNG for search.xoxd.ai (TIN-8889).
+
+The vendored SearXNG tree, its overlay, the xoxd_search package, the tests and
+the image. GloriousFlywheel runs the test targets named in .github/lanes.json.
+"""
+
+module(
+    name = "xoxd_search",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_python", version = "2.4.2")
+bazel_dep(name = "rules_pkg", version = "1.3.0")
+bazel_dep(name = "rules_oci", version = "2.3.0")
+bazel_dep(name = "rules_shell", version = "0.8.0")
+
+# --- Python ------------------------------------------------------------------
+# The tests run on the hermetic CPython 3.12 of rules_python. The test wheels
+# are pinned by sha256 in requirements_test.lock.
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.12",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.12",
+    requirements_lock = "//:requirements_test.lock",
+)
+use_repo(pip, "pypi")
+
+# --- Image -------------------------------------------------------------------
+# The base is the image search.hewow.gay runs today, pinned by digest
+# (blahaj tofu/config/searxng-honey.tfvars.json). It carries the SearXNG venv
+# with psycopg and psycopg_pool. //image replaces its searx tree with the
+# vendored one, removes the baked MiniLM model and adds xoxd_search and the
+# theme. Only //image targets fetch it; the tests never do.
+
+oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+oci.pull(
+    name = "searxng_base",
+    digest = "sha256:57d64e9839127a753276bc3064cef4ed2e7ef3dde4bfce5cf48cd046edd8c694",
+    image = "ghcr.io/jesssullivan/searxng",
+    platforms = ["linux/amd64"],
+)
+use_repo(oci, "searxng_base", "searxng_base_linux_amd64")

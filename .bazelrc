@@ -1,0 +1,14 @@
+# An idle Bazel server exits after 120 seconds (R470, TIN-5770 2276fa61).
+startup --max_idle_secs=120
+
+# The lockfile is checked in; a resolution change is a reviewed diff.
+common --lockfile_mode=update
+
+test --test_output=errors
+test --build_tests_only
+
+# Offline proof: resolve and fetch only from the repository cache, never the
+# network. A target that needs a download fails instead of fetching.
+common:offline --repository_disable_download
+
+try-import %workspace%/.bazelrc.user

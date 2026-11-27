@@ -1,0 +1,116 @@
+# The search.xoxd.ai image (TIN-8889), built with rules_oci in place of the
+# fork's hosted-runner workflow build-images.yml.
+#
+#   base     ghcr.io/jesssullivan/searxng@sha256:57d64e98... (MODULE.bazel)
+#   layer 1  whiteouts: the base's searx tree and its baked MiniLM model dir
+#   layer 2  the vendored SearXNG tree with the overlay (third_party/searxng/searx)
+#   layer 3  xoxd_search (cache, embedding client, suggest, migrations)
+#   layer 4  the xoxd theme: stylesheet, typeahead script and fonts
+#
+# The digest is //image:image.digest. Push is //image:push and needs a
+# registry write credential.
+
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_push")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+APP = "/usr/local/searxng"
+
+pkg_files(
+    name = "whiteout_files",
+    srcs = ["empty"],
+    renames = {"empty": "searx/.wh..wh..opq"},
+    prefix = APP,
+)
+
+pkg_files(
+    name = "model_whiteout",
+    srcs = ["empty"],
+    renames = {"empty": ".wh.models"},
+    prefix = APP,
+)
+
+pkg_tar(
+    name = "whiteouts",
+    srcs = [
+        ":model_whiteout",
+        ":whiteout_files",
+    ],
+)
+
+pkg_files(
+    name = "searx_files",
+    srcs = ["//third_party:searxng_searx"],
+    prefix = APP,
+    strip_prefix = strip_prefix.from_root("third_party/searxng"),
+)
+
+pkg_tar(
+    name = "searx_layer",
+    srcs = [":searx_files"],
+)
+
+pkg_files(
+    name = "xoxd_search_files",
+    srcs = ["//xoxd_search:files"],
+    prefix = APP,
+    strip_prefix = strip_prefix.from_root(),
+)
+
+pkg_tar(
+    name = "xoxd_search_layer",
+    srcs = [":xoxd_search_files"],
+)
+
+pkg_files(
+    name = "theme_static",
+    srcs = [
+        "//theme:xoxd-suggest.js",
+        "//theme:xoxd_css",
+    ],
+    prefix = APP + "/searx/static/themes/simple/xoxd",
+)
+
+pkg_files(
+    name = "theme_fonts",
+    srcs = ["//third_party:xoxd_theme_fonts"],
+    prefix = APP + "/searx/static/themes/simple/xoxd/fonts",
+)
+
+pkg_tar(
+    name = "theme_layer",
+    srcs = [
+        ":theme_fonts",
+        ":theme_static",
+    ],
+)
+
+oci_image(
+    name = "image",
+    base = "@searxng_base_linux_amd64",
+    env = {
+        "PYTHONPATH": APP,
+        "SEARXNG_ONNX_MODEL_DIR": "",
+    },
+    labels = {
+        "org.opencontainers.image.source": "https://github.com/xoxd-ai/xoxd-search",
+        "org.opencontainers.image.title": "xoxd-search",
+        "org.opencontainers.image.description": "SearXNG for search.xoxd.ai: bge-m3 result cache, typeahead, xoxd theme",
+        "org.opencontainers.image.licenses": "AGPL-3.0-or-later",
+        "ai.xoxd.search.upstream-searxng": "fd29de6c55e81524172744d9f36917c271dd01b9",
+        "ai.xoxd.search.base-digest": "sha256:57d64e9839127a753276bc3064cef4ed2e7ef3dde4bfce5cf48cd046edd8c694",
+    },
+    tars = [
+        ":whiteouts",
+        ":searx_layer",
+        ":xoxd_search_layer",
+        ":theme_layer",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+oci_push(
+    name = "push",
+    image = ":image",
+    repository = "ghcr.io/xoxd-ai/xoxd-search",
+)

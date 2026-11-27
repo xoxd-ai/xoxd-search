@@ -1,0 +1,86 @@
+load("@rules_python//python:py_library.bzl", "py_library")
+load(":defs.bzl", "pytest_test")
+
+py_library(
+    name = "fakes",
+    srcs = ["fakes.py"],
+    deps = ["//xoxd_search"],
+)
+
+pytest_test(
+    name = "cache_test",
+    size = "small",
+    src = "test_cache.py",
+    deps = [
+        ":fakes",
+        "//xoxd_search",
+    ],
+)
+
+pytest_test(
+    name = "suggest_test",
+    size = "small",
+    src = "test_suggest.py",
+    deps = [
+        ":fakes",
+        "//xoxd_search",
+    ],
+)
+
+pytest_test(
+    name = "settings_test",
+    size = "small",
+    src = "test_settings.py",
+    data = [
+        "//third_party:searxng/searx/settings.yml",
+        "//third_party:searxng/searx/templates/simple/base.html",
+        "//third_party:searxng/searx/templates/simple/head_extra.html",
+    ],
+    deps = ["//xoxd_search"],
+)
+
+pytest_test(
+    name = "vendor_test",
+    size = "small",
+    src = "test_vendor.py",
+    data = [
+        "//third_party:searxng",
+        "//third_party:vendor_meta",
+        "//third_party:xoxd_theme",
+    ],
+)
+
+pytest_test(
+    name = "theme_test",
+    size = "small",
+    src = "test_theme.py",
+    data = [
+        "//theme:searxng-xoxd.css",
+        "//theme:xoxd-suggest.js",
+        "//third_party:xoxd_theme",
+    ],
+    deps = ["//tools:build_theme_lib"],
+)
+
+pytest_test(
+    name = "smoke_test",
+    size = "small",
+    src = "smoke_test.py",
+    data = ["//third_party:searxng_searx"],
+    deps = [
+        ":fakes",
+        "//xoxd_search",
+    ],
+)
+
+test_suite(
+    name = "all",
+    tests = [
+        ":cache_test",
+        ":settings_test",
+        ":smoke_test",
+        ":suggest_test",
+        ":theme_test",
+        ":vendor_test",
+    ],
+)

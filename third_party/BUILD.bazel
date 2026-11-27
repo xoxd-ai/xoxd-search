@@ -1,0 +1,40 @@
+# Vendored upstream trees, pinned in *.vendor.json and checked file by file
+# against *.upstream.sha256 (//tests:vendor_test).
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(glob([
+    "*.vendor.json",
+    "*.upstream.sha256",
+    "xoxd_theme/theme/*.css",
+    "searxng/searx/settings.yml",
+    "searxng/searx/templates/simple/*.html",
+]))
+
+filegroup(
+    name = "searxng",
+    srcs = glob(["searxng/**"]),
+)
+
+filegroup(
+    name = "searxng_searx",
+    srcs = glob(["searxng/searx/**"]),
+)
+
+filegroup(
+    name = "xoxd_theme",
+    srcs = glob(["xoxd_theme/**"]),
+)
+
+filegroup(
+    name = "xoxd_theme_fonts",
+    srcs = glob(["xoxd_theme/fonts/*.woff2"]) + ["xoxd_theme/fonts/OFL.txt"],
+)
+
+filegroup(
+    name = "vendor_meta",
+    srcs = glob([
+        "*.vendor.json",
+        "*.upstream.sha256",
+    ]),
+)
