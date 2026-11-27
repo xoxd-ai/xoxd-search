@@ -12,25 +12,39 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from fakes import FakeDB, FakeGateway, FakeValkey, axis  # noqa: E402
 
-from xoxd_search import cache, suggest  # noqa: E402
+from xoxd_search import cache, clients, suggest  # noqa: E402
 from xoxd_search.config import Config  # noqa: E402
 from xoxd_search.embed import EmbedClient  # noqa: E402
 
 URL = "https://models-switch.models.svc:8443/v1/embeddings"
 
 
+def askers(db):
+    """The Valkey that holds the distinct askers of the queries seeded in db."""
+    if not hasattr(db, "vk"):
+        db.vk = FakeValkey()
+    return db.vk
+
+
 def seed(db, query, hits, vec=None, lang="en", safe=0):
+    """Cache ``query`` as searched by ``hits`` different clients."""
     p = cache.SearchParams(query, "general", lang, 1, safe)
     cache.ResultCache(db, None, Config()).store(p, [{"url": "u"}], vec)
     if vec is not None:
         db.rows[p.key]["model"] = "bge-m3-q8_0"
     db.rows[p.key]["hits"] = hits
+    counter = clients.ClientCounter(askers(db))
+    for i in range(hits):
+        counter.record(query, f"198.51.100.{i}")
 
 
 def make(db=None, valkey=None, table=None, **kw):
+    """valkey=None uses the seeded askers; valkey=False means no Valkey."""
+    if valkey is None and db is not None:
+        valkey = askers(db)
     cfg = Config(embed_url=URL if table is not None else "", **kw)
     emb = EmbedClient(cfg, transport=FakeGateway(table)) if table is not None else None
-    return suggest.Suggester(cfg, pool=db, valkey=valkey, embedder=emb)
+    return suggest.Suggester(cfg, pool=db, valkey=valkey or None, embedder=emb)
 
 
 def test_like_prefix_escapes_wildcards():
@@ -50,7 +64,7 @@ def test_prefix_source_needs_min_hits_and_orders_by_hits():
     db = FakeDB()
     seed(db, "rust async", 5)
     seed(db, "rust book", 9)
-    seed(db, "rust secret thing", 1)  # one search only: never offered
+    seed(db, "rust secret thing", 1)  # one client only: never offered
     seed(db, "python", 50)
     assert make(db).suggest("rust", "en") == ["rust book", "rust async"]
 
@@ -113,7 +127,7 @@ def test_upstream_failure_or_slowness_does_not_fail_the_list():
 def test_valkey_holds_the_list_under_a_hash_not_the_query():
     db = FakeDB()
     seed(db, "rust async", 3)
-    vk = FakeValkey()
+    vk = askers(db)
     s = make(db, valkey=vk, suggest_cache_ttl=120)
     assert s.suggest("rust", "en") == ["rust async"]
     (key,) = vk.data
@@ -130,7 +144,7 @@ def test_valkey_holds_the_list_under_a_hash_not_the_query():
     assert any(k.startswith("xoxd:suggest:v1:u:") for k in vk.data)
 
 
-def test_broken_valkey_is_ignored():
+def test_broken_valkey_hides_cached_queries():
     class Broken:
         def get(self, key):
             raise ConnectionError
@@ -140,7 +154,10 @@ def test_broken_valkey_is_ignored():
 
     db = FakeDB()
     seed(db, "rust async", 3)
-    assert make(db, valkey=Broken()).suggest("rust", "en") == ["rust async"]
+    # No distinct-asker count can be read, so cached queries stay hidden
+    # (fail closed); the autocomplete backend still answers.
+    assert make(db, valkey=Broken()).suggest("rust", "en") == []
+    assert make(db, valkey=Broken()).suggest("rust", "en", upstream=lambda q, lang: ["rust lang"]) == ["rust lang"]
 
 
 def test_opensearch_reply_is_the_shape_the_client_reads():
@@ -152,3 +169,56 @@ def test_opensearch_reply_is_the_shape_the_client_reads():
 def test_no_database_means_upstream_only():
     s = make(None)
     assert s.suggest("rust", upstream=lambda q, lang: ["rust lang"]) == ["rust lang"]
+
+
+def test_one_client_repeating_a_search_is_never_offered():
+    """The verify-lane blocker: hit_count counted repeats, not people."""
+    db = FakeDB()
+    p = cache.SearchParams("my private thing", "general", "en", 1, 0)
+    rc = cache.ResultCache(db, None, Config())
+    rc.store(p, [{"url": "u"}], None)
+    counter = clients.ClientCounter(askers(db))
+    for _ in range(5):  # reload, back, paging: the same client
+        rc.lookup(p)
+        counter.record("my private thing", "203.0.113.7")
+    assert db.rows[p.key]["hits"] == 5
+    assert make(db).suggest("my priv", "en") == []
+
+    counter.record("My  Private thing ", "203.0.113.8")  # a second person, same text
+    assert make(db).suggest("my priv", "en") == ["my private thing"]
+
+
+def test_without_valkey_no_cached_query_and_no_embedding_call():
+    db = FakeDB()
+    seed(db, "tokio runtime", 3, vec=axis(1))
+    s = make(db, valkey=False, table={"tokio run": axis(1)})
+    assert s.suggest("tokio run", "en") == []
+    assert s.embedder._transport.requests == []
+
+
+def test_asker_keys_hold_neither_the_query_nor_the_address():
+    vk = FakeValkey()
+    counter = clients.ClientCounter(vk)
+    counter.record("rust async", "203.0.113.7")
+    counter.record("rust async", "203.0.113.7")
+    ((key, members),) = vk.sets.items()
+    assert "rust" not in key and key.startswith(clients.CLIENTS_PREFIX)
+    assert members and all("203.0.113" not in m for m in members)
+    assert counter.count("Rust  Async") == 1
+    assert vk.expiries[key] == 30 * 86400
+
+
+def test_rate_limiter_caps_each_client_per_minute():
+    vk = FakeValkey()
+    rl = clients.RateLimiter(vk, per_minute=3)
+    assert [rl.allow("203.0.113.7", now=600) for _ in range(4)] == [True, True, True, False]
+    assert rl.allow("203.0.113.8", now=600)  # another client has its own window
+    assert rl.allow("203.0.113.7", now=660)  # the next minute starts again
+    assert not any("203.0.113" in k for k in vk.counters)
+    assert not clients.RateLimiter(None, per_minute=3).allow("203.0.113.7")
+
+    class Broken:
+        def set(self, *a, **k):
+            raise ConnectionError
+
+    assert not clients.RateLimiter(Broken(), per_minute=3).allow("203.0.113.7")

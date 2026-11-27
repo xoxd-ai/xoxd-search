@@ -12,6 +12,16 @@
   const list = document.querySelector(".autocomplete ul");
   if (!input || !box || !list || !window.fetch) return;
 
+  // Honour the visitor's preference: autocomplete off means no /suggest call.
+  const settingsTag = document.querySelector("script[client_settings]");
+  let settings = {};
+  try {
+    settings = JSON.parse(atob(settingsTag?.getAttribute("client_settings") || "")) || {};
+  } catch (_err) {
+    return;
+  }
+  if (!settings.autocomplete) return;
+
   let timer = 0;
   let controller = null;
   const memo = new Map();
@@ -41,7 +51,7 @@
         signal: controller.signal,
         credentials: "same-origin",
       });
-      if (!resp.ok) return;
+      if (!resp.ok) return; // 429 over the rate limit: stay quiet
       const body = await resp.json();
       const items = Array.isArray(body?.[1]) ? body[1] : [];
       memo.set(text, items);

@@ -74,3 +74,10 @@ def test_suggest_script_debounces_and_encodes():
     assert m and 50 <= int(m.group(1)) < 300  # sooner than upstream's 300 milliseconds
     assert "encodeURIComponent(text)" in js and "AbortController" in js
     assert "./suggest?q=" in js
+
+
+def test_suggest_script_honours_the_autocomplete_preference():
+    js = (ROOT / "theme/xoxd-suggest.js").read_text()
+    gate = js.index("if (!settings.autocomplete) return;")
+    assert 'querySelector("script[client_settings]")' in js
+    assert gate < js.index("./suggest?q=")  # no request before the preference check

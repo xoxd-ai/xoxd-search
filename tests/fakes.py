@@ -137,11 +137,11 @@ class FakeConn:
                     and row["safesearch"] >= params["safesearch"]
                 ):
                     groups.setdefault(q, []).append(row)
+            assert "min_hits" not in params  # distinct askers are counted in Valkey
             out = []
             for low, rows in groups.items():
                 hits = sum(r["hits"] for r in rows)
-                if hits >= params["min_hits"]:
-                    out.append((min(r["query"] for r in rows), hits, low))
+                out.append((min(r["query"] for r in rows), hits, low))
             out.sort(key=lambda o: (-o[1], o[2]))
             return Result([(q, h) for q, h, _ in out[: params["limit"]]])
         if sql == suggest.NEIGHBOUR_SQL:
@@ -157,7 +157,7 @@ class FakeConn:
                 [
                     (r["query"], d)
                     for d, r in near
-                    if d < params["threshold"] and r["hits"] >= params["min_hits"]
+                    if d < params["threshold"]
                 ]
             )
         # migrations
@@ -180,17 +180,47 @@ class FakeConn:
 
 
 class FakeValkey:
+    """setex lists in ``data``; the salt, HyperLogLogs and counters apart."""
+
     def __init__(self):
         self.data: dict[str, tuple[int, str]] = {}
+        self.strings: dict[str, str] = {}
+        self.sets: dict[str, set[str]] = {}
+        self.counters: dict[str, int] = {}
+        self.expiries: dict[str, int] = {}
         self.gets = 0
 
     def get(self, key):
         self.gets += 1
+        if key in self.strings:
+            return self.strings[key].encode()
         hit = self.data.get(key)
         return hit[1].encode() if hit else None
 
+    def set(self, key, value, nx=False):
+        if nx and key in self.strings:
+            return None
+        self.strings[key] = value
+        return True
+
     def setex(self, key, ttl, value):
         self.data[key] = (ttl, value)
+
+    def pfadd(self, key, *members):
+        before = len(self.sets.setdefault(key, set()))
+        self.sets[key].update(members)
+        return int(len(self.sets[key]) > before)
+
+    def pfcount(self, key):
+        return len(self.sets.get(key, ()))
+
+    def incr(self, key):
+        self.counters[key] = self.counters.get(key, 0) + 1
+        return self.counters[key]
+
+    def expire(self, key, ttl):
+        self.expiries[key] = ttl
+        return True
 
 
 class FakeGateway:

@@ -10,6 +10,7 @@ import threading
 import typing as t
 
 from .cache import ResultCache
+from .clients import ClientCounter, RateLimiter
 from .config import Config
 from .embed import EmbedClient
 from .suggest import Suggester
@@ -88,6 +89,21 @@ def suggester(valkey: t.Any = None) -> Suggester:
     e = embedder()
     cfg = config()
     return Suggester(cfg, pool=p, valkey=valkey, embedder=e)
+
+
+def client_counter(valkey: t.Any) -> ClientCounter | None:
+    """The distinct-asker counter, or ``None`` without Valkey."""
+    if valkey is None:
+        return None
+    return ClientCounter(valkey, config().suggest_client_ttl)
+
+
+def suggest_allowed(valkey: t.Any, client: str | None) -> bool:
+    """The /suggest rate limit. Without Valkey there is nothing to answer from."""
+    counter = client_counter(valkey)
+    if counter is None:
+        return False
+    return RateLimiter(valkey, config().suggest_rate_per_minute, counter).allow(client)
 
 
 def reset() -> None:

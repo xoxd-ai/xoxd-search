@@ -67,6 +67,10 @@ class Config:
     suggest_neighbour_min_chars: int = 4
     suggest_neighbour_threshold: float = 0.25
     suggest_upstream_timeout: float = 0.6
+    # Requests per client and minute that /suggest answers; the rest get 429.
+    suggest_rate_per_minute: int = 60
+    # How long Valkey keeps the distinct askers of a query.
+    suggest_client_ttl: int = 30 * 86400
 
     # Two-phase HTML search with SSE progress. Off: slow engines would answer
     # into a closed result container and be lost (see searx/stream.py).
@@ -103,6 +107,8 @@ class Config:
                 env, "XOXD_SUGGEST_NEIGHBOUR_THRESHOLD", cls.suggest_neighbour_threshold
             ),
             suggest_upstream_timeout=_float(env, "XOXD_SUGGEST_UPSTREAM_TIMEOUT", cls.suggest_upstream_timeout),
+            suggest_rate_per_minute=_int(env, "XOXD_SUGGEST_RATE_PER_MINUTE", cls.suggest_rate_per_minute),
+            suggest_client_ttl=_int(env, "XOXD_SUGGEST_CLIENT_TTL", cls.suggest_client_ttl),
             two_phase_html=_bool(env, "XOXD_TWO_PHASE_HTML", cls.two_phase_html),
         )
         cfg.validate()
@@ -119,5 +125,5 @@ class Config:
             raise ValueError("XOXD_SUGGEST_NEIGHBOUR_THRESHOLD must be a cosine distance between 0 and 1")
         if self.embed_url and not self.embed_url.startswith(("https://", "http://")):
             raise ValueError("XOXD_EMBED_URL must be an http or https URL")
-        if self.suggest_limit < 1 or self.suggest_min_chars < 1 or self.suggest_min_hits < 1:
+        if self.suggest_limit < 1 or self.suggest_min_chars < 1 or self.suggest_min_hits < 1 or self.suggest_rate_per_minute < 1:
             raise ValueError("suggest limits must be positive")
