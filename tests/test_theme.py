@@ -35,9 +35,13 @@ def test_bundle_carries_tokens_fonts_and_mapping_with_local_urls():
 def test_every_colour_the_mapping_uses_is_a_declared_token():
     declared = set(re.findall(r"(--color-[a-z0-9-]+)\s*:", TOKENS.read_text()))
     mapping = MAPPING.read_text()
+    # The mapping sets SearXNG's own --color-* variables to xoxd tokens and
+    # may then read them back, so a variable it declares counts as declared.
+    remapped = set(re.findall(r"(--color-[a-z0-9-]+)\s*:", mapping))
     used = set(re.findall(r"var\((--color-[a-z0-9-]+)\)", mapping))
     assert used, "the mapping names no token"
-    assert used <= declared, sorted(used - declared)
+    assert used <= declared | remapped, sorted(used - declared - remapped)
+    assert remapped - declared, "the mapping remaps no SearXNG variable"
     # No literal colour: every value is a token reference.
     body = re.sub(r"/\*.*?\*/", "", mapping, flags=re.S)
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", body)

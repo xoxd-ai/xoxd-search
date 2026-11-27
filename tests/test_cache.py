@@ -195,7 +195,8 @@ def test_sql_uses_halfvec_cosine_and_no_384_vector():
 def test_migration_files_move_to_bge_m3_halfvec_hnsw():
     migs = migrate.load()
     assert [m.version for m in migs] == [1, 2]
-    m2 = migs[1].sql
+    # Check the statements, not the comment that explains the old column.
+    m2 = re.sub(r"--[^\n]*", "", migs[1].sql)
     assert "DROP COLUMN IF EXISTS query_embedding" in m2
     assert "halfvec(1024)" in m2
     assert re.search(r"USING hnsw \(query_embedding halfvec_cosine_ops\)", m2)

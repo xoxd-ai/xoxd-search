@@ -14,5 +14,7 @@ def pytest_test(name, src, deps = [], data = [], **kwargs):
             requirement("pyyaml"),
         ],
         data = data,
+        # No generated __init__.py in runfiles: vendor_test hashes the tree.
+        legacy_create_init = False,
         **kwargs
     )
