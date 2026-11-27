@@ -19,4 +19,6 @@ CREATE TABLE IF NOT EXISTS searxng_cache (
 
 ALTER TABLE searxng_cache ADD COLUMN IF NOT EXISTS hit_count INTEGER NOT NULL DEFAULT 0;
 
-CREATE INDEX IF NOT EXISTS idx_searxng_cache_expires ON searxng_cache (expires_at);
+-- The name blahaj modules/postgresql-cache gives it, so a live database keeps
+-- one index on expires_at, not two. 0001 has not been applied anywhere yet.
+CREATE INDEX IF NOT EXISTS idx_cache_expires ON searxng_cache (expires_at);
