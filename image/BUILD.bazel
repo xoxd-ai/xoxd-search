@@ -4,6 +4,7 @@
 #   base     ghcr.io/jesssullivan/searxng@sha256:57d64e98... (MODULE.bazel)
 #   layer 1  whiteouts: the base's searx tree and its baked MiniLM model dir
 #   layer 2  the vendored SearXNG tree with the overlay (third_party/searxng/searx)
+#            and searx/version_frozen.py, which the whiteout removed from the base
 #   layer 3  xoxd_search (cache, embedding client, suggest, migrations)
 #   layer 4  the xoxd theme: stylesheet, typeahead script and fonts
 #
@@ -13,6 +14,11 @@
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_push")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+exports_files(
+    ["version_frozen.py", "BUILD.bazel"],
+    visibility = ["//tests:__pkg__"],
+)
 
 APP = "/usr/local/searxng"
 
@@ -45,9 +51,21 @@ pkg_files(
     strip_prefix = strip_prefix.from_root("third_party/searxng"),
 )
 
+# The base carries searx/version_frozen.py (the fork's builder.dockerfile copies
+# it in) and the opaque whiteout above removes it. Without it searx.version
+# calls git at import, the image has no git, and the webapp cannot start.
+pkg_files(
+    name = "version_frozen",
+    srcs = ["version_frozen.py"],
+    prefix = APP + "/searx",
+)
+
 pkg_tar(
     name = "searx_layer",
-    srcs = [":searx_files"],
+    srcs = [
+        ":searx_files",
+        ":version_frozen",
+    ],
 )
 
 pkg_files(
