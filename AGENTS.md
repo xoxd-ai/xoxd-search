@@ -6,8 +6,9 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 
 - This repository adopts GloriousFlywheel. Read `GROUND.md` at GloriousFlywheel
   main before anything else. Its rules outrank this file.
-- Jess's rulings for this build are on TIN-8889: "Onion + bridge" and
-  "search.xoxd.ai".
+- Jess's rulings for this build are on TIN-8889: "search.xoxd.ai" and
+  "Onion + bridge", refined to "Onion now, bridge later" (`bcf956f6`, which
+  governs). The onion and SOCKS egress ship now. The obfs4 bridge stays off.
 
 ## What is here
 
