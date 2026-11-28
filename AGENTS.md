@@ -9,6 +9,10 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 - Jess's rulings for this build are on TIN-8889: "search.xoxd.ai" and
   "Onion + bridge", refined to "Onion now, bridge later" (`bcf956f6`, which
   governs). The onion and SOCKS egress ship now. The obfs4 bridge stays off.
+- This repository is public: Jess, TIN-8889 `bf8968c1`, "Make search public".
+  The footer's Source code link is `searx.version.GIT_URL`, which
+  `image/version_frozen.py` sets to `https://github.com/xoxd-ai/xoxd-search`.
+  `//tests:version_test` holds it there.
 
 ## What is here
 
