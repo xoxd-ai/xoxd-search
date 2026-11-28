@@ -185,6 +185,7 @@ def test_one_client_repeating_a_search_is_never_offered():
     assert make(db).suggest("my priv", "en") == []
 
     counter.record("My  Private thing ", "203.0.113.8")  # a second person, same text
+    db.vk.data.clear()  # the 300-second suggestion cache still holds the empty answer
     assert make(db).suggest("my priv", "en") == ["my private thing"]
 
 
