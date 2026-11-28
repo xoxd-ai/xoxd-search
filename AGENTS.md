@@ -9,6 +9,10 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 - Jess's rulings for this build are on TIN-8889: "search.xoxd.ai" and
   "Onion + bridge", refined to "Onion now, bridge later" (`bcf956f6`, which
   governs). The onion and SOCKS egress ship now. The obfs4 bridge stays off.
+- This repository is public: Jess, TIN-8889 `bf8968c1`, "Make search public".
+  The footer's Source code link is `searx.version.GIT_URL`, which
+  `image/version_frozen.py` sets to `https://github.com/xoxd-ai/xoxd-search`.
+  `//tests:version_test` holds it there.
 
 ## What is here
 
@@ -58,6 +62,35 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_EMBED_URL` | `https://models-switch.models.svc.cluster.local:8443/v1/embeddings` |
 | `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
 | `XOXD_EMBED_TOKEN_FILE` | The `searxng-cache` caller key, mounted from a Secret |
-| `XOXD_EMBED_CA_FILE` | The CA of the switch's in-cluster TLS listener |
-| `XOXD_SUGGEST_MIN_HITS` | Searches a cached query needs before the typeahead offers it, default 2 |
+| `XOXD_EMBED_CA_FILE` | The CA of the switch's in-cluster TLS listener. Unset: the image's system trust store. blahaj does not set it today, so the listener must present a publicly trusted certificate for `models.xoxd.ai`. Unproven: if it does not, every embed fails and the semantic key and neighbours stay off (exact hits still answer) |
+| `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
+| `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit |
 | `XOXD_TWO_PHASE_HTML` | `false`. The SSE path loses slow-engine results (see `searx/stream.py`) |
+
+## Cache schema rollout and rollback
+
+0002 drops the MiniLM `vector(384)` column and adds `halfvec(1024)`. The two
+images cannot share the table:
+
+- During a rollout, a pod of the old image writes or queries `vector(384)`
+  against the new column. Its semantic reads and its stores fail, and it falls
+  back to engine searches. Exact hits still work. Roll with `maxSurge` and keep
+  the overlap short.
+- A rollback to the old image does not undo 0002. Applied migrations are never
+  edited, and the old image has no runner. Before a rollback, either restore
+  the cache database from its last CNPG backup taken before 0002, or apply a
+  reviewed `0003` that drops the `halfvec(1024)` column and its HNSW index and
+  adds `query_embedding vector(384)` back. The cache rows expire within 24
+  hours, so dropping the table and letting the old image rebuild it is also
+  safe.
+
+## Unproven here
+
+- The SQL in `xoxd_search/migrations/` has not run against PostgreSQL with
+  pgvector: `halfvec`, `halfvec_cosine_ops`, HNSW, the `ESCAPE` clause and
+  `SET hnsw.iterative_scan`. Every cache and suggest test runs on `FakeDB`.
+  The proof is a pgvector-backed test on the GF cell.
+- No test boots `searx.webapp`. `//tests:version_test` proves `searx.version`
+  imports without git; the full app import needs the image's venv.
+- `//image:image` is built only on the GF cell, which pulls the base by digest.
+

@@ -9,7 +9,8 @@
         "//tests:settings_test",
         "//tests:suggest_test",
         "//tests:theme_test",
-        "//tests:vendor_test"
+        "//tests:vendor_test",
+        "//tests:version_test"
       ],
       "capability": "rbe-linux-x86_64",
       "result": {

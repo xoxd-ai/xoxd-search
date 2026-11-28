@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Smoke: one search's path through the cache and the typeahead, end to end on fakes.
 
-A first asker searches; the engines run once and the cache stores the answer
-with its bge-m3 vector. A second asker types a paraphrase: the typeahead offers
-the cached query after it has been hit, and the paraphrase itself is answered
-from the cache with no engine run. The overlay sources must compile and must
+A first asker searches twice; the engines run once and the cache stores the
+answer with its bge-m3 vector. A second asker types a paraphrase, answered from
+the cache with no engine run. The typeahead offers the cached query only once a
+second client has searched that exact text. The overlay sources must compile and must
 call only names that xoxd_search defines.
 """
 
@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 from fakes import FakeDB, FakeGateway, FakeValkey, axis  # noqa: E402
 
 import xoxd_search.cache as cache_mod  # noqa: E402
+import xoxd_search.clients as clients_mod  # noqa: E402
 import xoxd_search.migrate as migrate_mod  # noqa: E402
 import xoxd_search.runtime as runtime_mod  # noqa: E402
 import xoxd_search.suggest as suggest_mod  # noqa: E402
@@ -57,10 +58,13 @@ def test_one_execution_then_stored_answers():
     )
     emb = EmbedClient(cfg, transport=gw)
     rc = cache_mod.ResultCache(db, emb, cfg)
+    vk = FakeValkey()
+    askers = clients_mod.ClientCounter(vk)
     engine_runs = 0
 
-    def search(q):
+    def search(q, client="203.0.113.1"):
         nonlocal engine_runs
+        askers.record(q, client)  # what searx/plugins/pg_cache.py does first
         p = cache_mod.SearchParams(q, "general", "en", 1, 0)
         found = rc.lookup(p)
         if found.results is not None:
@@ -72,12 +76,14 @@ def test_one_execution_then_stored_answers():
 
     assert search("how to bake sourdough")[0] == "engines"
     assert search("how to bake sourdough")[0] == "exact"
-    kind, results = search("sourdough baking guide")
+    kind, results = search("sourdough baking guide", client="203.0.113.2")
     assert kind == "semantic" and results[0]["url"] == "https://bread.test"
     assert engine_runs == 1
 
-    vk = FakeValkey()
-    sug = suggest_mod.Suggester(cfg, pool=db, valkey=vk, embedder=emb)
+    sug = suggest_mod.Suggester(cfg, pool=db, valkey=vk, embedder=emb, clients=askers)
+    assert sug.suggest("how to", "en") == []  # one client typed it, however often
+    vk.data.clear()
+    assert search("how to bake sourdough", client="203.0.113.3")[0] == "exact"
     assert sug.suggest("how to", "en") == ["how to bake sourdough"]
     assert sug.suggest("sour", "en") == ["how to bake sourdough"]  # neighbour of the cached query
     body = json.loads(suggest_mod.opensearch_reply("sour", sug.suggest("sour", "en")))
@@ -120,6 +126,16 @@ def test_overlay_calls_only_defined_xoxd_names():
                     else:
                         assert hasattr(mod, alias.name), f"{rel}: {node.module}.{alias.name}"
     webapp = (ROOT / "third_party/searxng/searx/webapp.py").read_text()
-    for name in ("xoxd_runtime.suggester(", "xoxd_runtime.config()", "@app.route('/suggest'"):
+    for name in (
+        "xoxd_runtime.suggester(",
+        "xoxd_runtime.config()",
+        "@app.route('/suggest'",
+        "xoxd_runtime.suggest_allowed(",
+        "get_value('autocomplete')",
+        "status=429",
+    ):
         assert name in webapp
+    plugin = (ROOT / "third_party/searxng/searx/plugins/pg_cache.py").read_text()
+    assert "runtime.client_counter(" in plugin and "counter.record(params.query" in plugin
+    assert plugin.index("counter.record(") < plugin.index("cache.lookup(params)")
     assert "falling back to standard" not in webapp

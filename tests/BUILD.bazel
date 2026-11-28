@@ -73,6 +73,18 @@ pytest_test(
     ],
 )
 
+pytest_test(
+    name = "version_test",
+    size = "small",
+    src = "version_test.py",
+    data = [
+        "//image:BUILD.bazel",
+        "//image:version_frozen.py",
+        "//third_party:searxng.vendor.json",
+        "//third_party:searxng/searx/version.py",
+    ],
+)
+
 test_suite(
     name = "all",
     tests = [
@@ -82,5 +94,6 @@ test_suite(
         ":suggest_test",
         ":theme_test",
         ":vendor_test",
+        ":version_test",
     ],
 )

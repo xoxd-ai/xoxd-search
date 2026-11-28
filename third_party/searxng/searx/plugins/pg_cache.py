@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import typing as t
 
+import searx.valkeydb
 from searx.plugins import Plugin, PluginInfo
 
 from xoxd_search import migrate, runtime
@@ -67,6 +68,11 @@ class SXNGPlugin(Plugin):
         if cache is None:
             return True
         params = SearchParams.from_search_query(search.search_query)
+        # Count this client once among the askers of this exact text; the
+        # typeahead offers a query only after enough distinct clients.
+        counter = runtime.client_counter(searx.valkeydb.client())
+        if counter is not None:
+            counter.record(params.query, getattr(request, "remote_addr", None))
         try:
             found = cache.lookup(params)
         except Exception as exc:  # pylint: disable=broad-except

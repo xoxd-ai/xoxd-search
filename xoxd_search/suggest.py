@@ -8,8 +8,11 @@
    ``/autocompleter`` does; ``/suggest`` stays local and fast);
 3. cached queries whose bge-m3 vector is near the typed text.
 
-A cached query is offered only after ``suggest_min_hits`` searches hit it, so a
-query one person typed once is never shown to the next person. The merged list
+A cached query is offered only after ``suggest_min_hits`` different clients
+searched that exact text (``xoxd_search.clients``). One client repeating a
+search, by reload, back or paging, still counts once, so a query only one person
+typed is never shown to the next person. Without Valkey the count is 0 and
+neither cached source answers; no embedding call is made. The merged list
 is kept in Valkey for ``suggest_cache_ttl`` seconds under a hash of the text,
 so the key never holds the query itself.
 """
@@ -22,6 +25,7 @@ import json
 import logging
 import typing as t
 
+from .clients import ClientCounter
 from .config import Config
 from .embed import EmbedClient, normalize_query, vector_literal
 
@@ -33,7 +37,6 @@ WHERE lower(query) LIKE %(prefix)s ESCAPE '\\'
   AND (%(language)s::text = 'all' OR language IN (%(language)s, 'all'))
   AND safesearch >= %(safesearch)s
 GROUP BY lower(query)
-HAVING sum(hit_count) >= %(min_hits)s
 ORDER BY sum(hit_count) DESC, lower(query)
 LIMIT %(limit)s"""
 
@@ -46,8 +49,11 @@ NEIGHBOUR_SQL = """SELECT query, distance FROM (
     ORDER BY query_embedding <=> %(vec)s::halfvec
     LIMIT 32
 ) AS near
-WHERE distance < %(threshold)s AND hit_count >= %(min_hits)s
+WHERE distance < %(threshold)s
 ORDER BY distance"""
+
+# Candidates fetched per source before the distinct-client filter.
+CANDIDATE_FACTOR = 4
 
 UpstreamFn = t.Callable[[str, str], list[str]]
 
@@ -89,16 +95,26 @@ class Suggester:
         pool: t.Any = None,
         valkey: t.Any = None,
         embedder: EmbedClient | None = None,
+        clients: ClientCounter | None = None,
     ):
         self.cfg = cfg
         self.pool = pool
         self.valkey = valkey
         self.embedder = embedder
+        if clients is None and valkey is not None:
+            clients = ClientCounter(valkey, cfg.suggest_client_ttl)
+        self.clients = clients
+
+    def _asked_enough(self, queries: t.Iterable[str]) -> list[str]:
+        """Keep the queries ``suggest_min_hits`` distinct clients searched."""
+        if self.clients is None:
+            return []
+        return [q for q in queries if self.clients.count(q) >= self.cfg.suggest_min_hits]
 
     # --- sources -------------------------------------------------------------
 
     def _prefix(self, text: str, language: str, safesearch: int) -> list[str]:
-        if self.pool is None:
+        if self.pool is None or self.clients is None:
             return []
         with self.pool.connection() as conn:
             rows = conn.execute(
@@ -107,15 +123,15 @@ class Suggester:
                     "prefix": like_prefix(text),
                     "language": language,
                     "safesearch": safesearch,
-                    "min_hits": self.cfg.suggest_min_hits,
-                    "limit": self.cfg.suggest_limit,
+                    "limit": self.cfg.suggest_limit * CANDIDATE_FACTOR,
                 },
             ).fetchall()
-        return [r[0] for r in rows]
+        return self._asked_enough(r[0] for r in rows)[: self.cfg.suggest_limit]
 
     def _neighbours(self, text: str, safesearch: int) -> list[str]:
         if (
             self.pool is None
+            or self.clients is None
             or self.embedder is None
             or not self.cfg.suggest_neighbours
             or len(text) < self.cfg.suggest_neighbour_min_chars
@@ -132,10 +148,9 @@ class Suggester:
                     "model": self.cfg.embed_model,
                     "safesearch": safesearch,
                     "threshold": self.cfg.suggest_neighbour_threshold,
-                    "min_hits": self.cfg.suggest_min_hits,
                 },
             ).fetchall()
-        return [r[0] for r in rows]
+        return self._asked_enough(r[0] for r in rows)
 
     # --- valkey --------------------------------------------------------------
 

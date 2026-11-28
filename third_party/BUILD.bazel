@@ -8,6 +8,7 @@ exports_files(glob([
     "*.upstream.sha256",
     "xoxd_theme/theme/*.css",
     "searxng/searx/settings.yml",
+    "searxng/searx/version.py",
     "searxng/searx/templates/simple/*.html",
 ]))
 

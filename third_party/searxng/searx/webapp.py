@@ -838,9 +838,21 @@ def suggest():
     characters). The client asks after a short debounce and the slower
     ``/autocompleter`` merge replaces the list when it arrives."""
     text = sxng_request.args.get('q', '')[:200]
-    sxng_locale = sxng_request.preferences.get_value('language')
-    safesearch = int(sxng_request.preferences.get_value('safesearch') or 0)
-    items = xoxd_runtime.suggester(searx.valkeydb.client()).suggest(text, sxng_locale, safesearch)
+    items = []
+    valkey = searx.valkeydb.client()
+    # A visitor who turned autocomplete off gets nothing, and no work is done.
+    if sxng_request.preferences.get_value('autocomplete') and valkey is not None:
+        # Each miss in Valkey can cost one bge-m3 call on the shared switch.
+        if not xoxd_runtime.suggest_allowed(valkey, sxng_request.remote_addr):
+            return Response(
+                xoxd_opensearch_reply(text, []),
+                status=429,
+                mimetype='application/x-suggestions+json',
+                headers={'Retry-After': '60', 'Cache-Control': 'no-store'},
+            )
+        sxng_locale = sxng_request.preferences.get_value('language')
+        safesearch = int(sxng_request.preferences.get_value('safesearch') or 0)
+        items = xoxd_runtime.suggester(valkey).suggest(text, sxng_locale, safesearch)
     response = Response(xoxd_opensearch_reply(text, items), mimetype='application/x-suggestions+json')
     response.headers['Cache-Control'] = 'private, max-age=30'
     return response
@@ -897,14 +909,21 @@ def autocompleter():
         safesearch = int(sxng_request.preferences.get_value('safesearch') or 0)
 
         # cached queries first, then the autocomplete backend, then bge-m3
-        # neighbours (xoxd_search.suggest); Valkey keeps the merged list
-        merged = xoxd_runtime.suggester(searx.valkeydb.client()).suggest(
-            sug_prefix,
-            sxng_locale,
-            safesearch,
-            upstream=lambda text, locale: search_autocomplete(backend_name, text, locale),
-        )
-        if not merged and not xoxd_runtime.config().suggest_enabled:
+        # neighbours (xoxd_search.suggest); Valkey keeps the merged list. The
+        # merge shares the /suggest rate limit; over it, or without an
+        # autocomplete backend chosen, the xoxd sources are skipped.
+        valkey = searx.valkeydb.client()
+        merged = []
+        if backend_name and xoxd_runtime.suggest_allowed(valkey, sxng_request.remote_addr):
+            merged = xoxd_runtime.suggester(valkey).suggest(
+                sug_prefix,
+                sxng_locale,
+                safesearch,
+                upstream=lambda text, locale: search_autocomplete(backend_name, text, locale),
+            )
+        elif backend_name:
+            merged = search_autocomplete(backend_name, sug_prefix, sxng_locale)
+        if not merged and backend_name and not xoxd_runtime.config().suggest_enabled:
             merged = search_autocomplete(backend_name, sug_prefix, sxng_locale)
 
         for result in merged:
