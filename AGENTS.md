@@ -75,11 +75,11 @@ so the pod's memory limit must allow about twice one worker's resident size.
 
 The embed call has one deadline, `XOXD_EMBED_TIMEOUT` (default 0.8 seconds),
 for DNS, connect, TLS, send and read together. A watchdog timer shuts the
-socket down when the deadline passes, so a gateway that trickles the status
-line, the headers or a chunk-size line cannot hold the call open. DNS runs on
-a daemon thread that the call waits on until the deadline. A lookup that
-outlives the call ends on that thread, bounded by the resolver's own timeout.
-Each thread keeps one keep-alive
+socket down when the deadline passes. A gateway that trickles the TLS
+handshake, the status line, the headers or a chunk-size line so cannot hold
+the call open. A host name resolves on a daemon thread that the call waits on
+until the deadline. A lookup that outlives the call ends on that thread,
+bounded by the resolver's own timeout. Each thread keeps one keep-alive
 connection to the switch and sends `Host: models.xoxd.ai`
 (`XOXD_EMBED_TLS_SERVER_NAME`).
 

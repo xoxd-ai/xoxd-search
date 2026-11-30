@@ -50,7 +50,10 @@ class _Watchdog:
     that sends one byte inside every timeout would hold the call open far past
     its deadline. The timer thread shuts the socket down at the deadline, which
     wakes the blocked read at once. ``stop`` cancels it and reports whether it
-    fired; a socket it shut down is never kept for reuse."""
+    fired. A socket it shut down is never kept for reuse.
+
+    The shutdown runs under the lock, and the caller unwatches a socket before
+    it closes it. A late shutdown so never lands on a reused descriptor."""
 
     def __init__(self, seconds: float):
         self._lock = threading.Lock()
@@ -64,17 +67,15 @@ class _Watchdog:
     def watch(self, sock: socket.socket | None) -> None:
         with self._lock:
             self._sock = sock
-            fired = self.fired
-        if fired:
-            self._shut(sock)
+            if self.fired:
+                self._shut(sock)
 
     def _fire(self) -> None:
         with self._lock:
             if self._stopped:
                 return
             self.fired = True
-            sock = self._sock
-        self._shut(sock)
+            self._shut(self._sock)
 
     @staticmethod
     def _shut(sock: socket.socket | None) -> None:
@@ -101,7 +102,7 @@ def _resolve(host: str, port: int, deadline: "_Deadline") -> list[tuple]:
     getaddrinfo takes no timeout, so it runs on a daemon thread and the call
     waits only what is left of the deadline. A lookup that outlives the call
     finishes on its own thread, bounded by the resolver's own timeout and
-    attempts. An address literal skips the thread."""
+    attempts. An address literal needs no lookup and skips the thread."""
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -157,6 +158,8 @@ class _DeadlineConnection(http.client.HTTPConnection):
                 return sock
             except OSError as exc:
                 err = exc
+                if self.watchdog is not None:
+                    self.watchdog.watch(None)
                 sock.close()
         raise err or OSError(f"no address for {host}")
 
@@ -189,8 +192,8 @@ class _NamedTLSConnection(_DeadlineConnection, http.client.HTTPSConnection):
 
 class _Deadline:
     """One monotonic deadline for a whole call. Every socket wait is capped at
-    what is left of it, and it is checked again between waits, so a slow
-    trickle of bytes cannot stretch a call past it."""
+    what is left of it, and it is checked again between waits. A read that
+    spans many waits is cut by the call's _Watchdog."""
 
     def __init__(self, seconds: float, clock: t.Callable[[], float] = time.monotonic):
         self._clock = clock
@@ -271,33 +274,38 @@ def _https_transport(ca_file: str, server_name: str) -> Transport:
 
     def send(url: str, body: bytes, headers: dict[str, str], timeout: float) -> bytes:
         deadline = _Deadline(timeout)
-        watchdog = _Watchdog(timeout)
         parts = urllib.parse.urlsplit(url)
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
         headers = dict(headers)
         if server_name:
             headers["Host"] = server_name
         conn, reused = _connection(parts)
+        watchdog = _Watchdog(deadline.left())
         try:
             try:
                 resp, data = _exchange(conn, path, body, headers, deadline, watchdog)
             except _STALE:
                 if not reused or watchdog.fired:
                     raise
+                watchdog.watch(None)
                 _drop(parts)
                 conn, _ = _connection(parts)
                 resp, data = _exchange(conn, path, body, headers, deadline, watchdog)
         except BaseException as exc:
             fired = watchdog.stop()
             _drop(parts)
-            if fired and not isinstance(exc, TimeoutError):
+            if fired and isinstance(exc, Exception) and not isinstance(exc, TimeoutError):
                 raise TimeoutError("embed deadline passed") from exc
             raise
         finally:
             conn.deadline = None
             conn.watchdog = None
-        if watchdog.stop() or resp.status != 200 or resp.will_close:
-            # A socket the watchdog shut down is never reused.
+        if watchdog.stop():
+            # A shutdown mid-reply can read as a short body or empty headers,
+            # so a call it cut is a timeout, and its socket is not reused.
+            _drop(parts)
+            raise TimeoutError("embed deadline passed")
+        if resp.status != 200 or resp.will_close:
             _drop(parts)
         if resp.status != 200:
             raise EmbedError(f"gateway answered {resp.status}")

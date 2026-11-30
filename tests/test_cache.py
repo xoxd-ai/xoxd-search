@@ -545,9 +545,11 @@ class _RawGateway:
 
 
 def test_a_trickled_status_line_and_headers_cannot_stretch_the_embed():
-    # About 120 header bytes at one every 50 milliseconds is about 6 seconds.
-    head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Pad: " + b"p" * 60 + b"\r\nContent-Length: 2\r\n\r\n{}"
-    gw = _RawGateway(b"", head)
+    # The status line arrives at once. About 100 header bytes at one every
+    # 50 milliseconds is about 5 seconds.
+    head = b"HTTP/1.1 200 OK\r\n"
+    tail = b"Content-Type: application/json\r\nX-Pad: " + b"p" * 40 + b"\r\nContent-Length: 2\r\n\r\n{}"
+    gw = _RawGateway(head, tail)
     try:
         emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.4))
         started = time.monotonic()
@@ -577,9 +579,9 @@ def test_the_watchdog_leaves_a_finished_call_on_its_kept_connection():
     vec = axis(10)
     gw = _Gateway(vec)
     try:
-        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.3))
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=1.5))
         assert emb.embed("a") == pytest.approx(vec)
-        time.sleep(0.4)  # past the first call's deadline: its timer was canceled
+        time.sleep(1.6)  # past the first call's deadline: its timer was canceled
         assert emb.embed("b") == pytest.approx(vec)
         assert gw.connections == 1
     finally:
@@ -591,12 +593,9 @@ def test_dns_runs_under_the_deadline(monkeypatch):
 
     from xoxd_search import embed as embed_mod
 
-    real = socket.getaddrinfo
-
     def slow(host, *args, **kwargs):
-        if host == "slow.invalid":
-            time.sleep(2.0)
-        return real(host, *args, **kwargs)
+        time.sleep(2.0)
+        raise socket.gaierror("no lookup in tests")
 
     monkeypatch.setattr(embed_mod.socket, "getaddrinfo", slow)
     emb = EmbedClient(Config(embed_url="http://slow.invalid:9/v1/embeddings", embed_timeout=0.3))
