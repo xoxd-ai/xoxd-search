@@ -103,6 +103,32 @@ def test_runtime_builds_nothing_without_backends(monkeypatch):
         runtime_mod.reset()
 
 
+def test_result_cache_with_live_pool_does_not_deadlock(monkeypatch):
+    """TIN-8889: result_cache() once called config() while it held _LOCK, so
+    the first /search in a process with a PG pool hung for ever."""
+    import threading
+    import types
+
+    fake_psycopg_pool = types.ModuleType("psycopg_pool")
+    fake_psycopg_pool.ConnectionPool = lambda *a, **kw: FakeDB()
+    monkeypatch.setitem(sys.modules, "psycopg_pool", fake_psycopg_pool)
+    monkeypatch.setenv("SEARXNG_PG_CACHE_URL", "postgresql://cache.test/searxng")
+    monkeypatch.delenv("XOXD_EMBED_URL", raising=False)
+    runtime_mod.reset()
+    got: list[object] = []
+    worker = threading.Thread(target=lambda: got.append(runtime_mod.result_cache()), daemon=True)
+    try:
+        worker.start()
+        worker.join(timeout=2)
+        assert not worker.is_alive(), "runtime.result_cache() hung: a lock path re-enters _LOCK"
+        assert len(got) == 1 and isinstance(got[0], cache_mod.ResultCache)
+        assert isinstance(got[0].pool, FakeDB)
+        assert runtime_mod.result_cache() is got[0]
+    finally:
+        if not worker.is_alive():
+            runtime_mod.reset()
+
+
 def test_overlay_sources_compile(tmp_path):
     for rel in OVERLAY_PY:
         py_compile.compile(str(ROOT / "third_party/searxng" / rel), cfile=str(tmp_path / "x.pyc"), doraise=True)

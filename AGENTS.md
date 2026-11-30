@@ -59,7 +59,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | Variable | Meaning |
 |---|---|
 | `SEARXNG_PG_CACHE_URL` | The cache database. Unset: cache and cached suggestions are off |
-| `XOXD_EMBED_URL` | `https://models-switch.models.svc.cluster.local:8443/v1/embeddings` |
+| `XOXD_EMBED_URL` | `https://models-xoxd.models.svc.cluster.local:443/v1/embeddings`, dialled with TLS server name `models.xoxd.ai` (`XOXD_EMBED_TLS_SERVER_NAME`) |
 | `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
 | `XOXD_EMBED_TOKEN_FILE` | The `searxng-cache` caller key, mounted from a Secret |
 | `XOXD_EMBED_CA_FILE` | The CA of the switch's in-cluster TLS listener. Unset: the image's system trust store. blahaj does not set it today, so the listener must present a publicly trusted certificate for `models.xoxd.ai`. Unproven: if it does not, every embed fails and the semantic key and neighbours stay off (exact hits still answer) |
