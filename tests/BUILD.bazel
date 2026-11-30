@@ -32,9 +32,8 @@ pytest_test(
     size = "small",
     src = "test_settings.py",
     data = [
-        "//third_party:searxng/searx/settings.yml",
-        "//third_party:searxng/searx/templates/simple/base.html",
-        "//third_party:searxng/searx/templates/simple/head_extra.html",
+        "//theme:xoxd-savelink.js",
+        "//third_party:searxng_searx",
     ],
     deps = ["//xoxd_search"],
 )
@@ -56,6 +55,7 @@ pytest_test(
     src = "test_theme.py",
     data = [
         "//theme:searxng-xoxd.css",
+        "//theme:xoxd-savelink.js",
         "//theme:xoxd-suggest.js",
         "//third_party:xoxd_theme",
     ],

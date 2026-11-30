@@ -23,7 +23,8 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 | `third_party/searxng.upstream.sha256` | The sha256 of every pristine upstream file |
 | `third_party/xoxd_theme/` | xoxd-theme `4161de6`: tokens, faces and fonts, byte for byte |
 | `xoxd_search/` | Result cache, embedding client, typeahead and migrations. It imports nothing from `searx` |
-| `theme/` | The SearXNG mapping onto the xoxd tokens and the typeahead script |
+| `theme/` | The SearXNG mapping onto the xoxd tokens, the typeahead script and the save-link script |
+| `docs/design/` | Design notes with open questions for Jess. No code follows from them until she answers |
 | `image/` | The rules_oci image |
 | `tests/` | pytest, one Bazel `py_test` per file, and `//tests:smoke_test` |
 | `.github/lanes.json` | The GF ActionPlan/v5 rows. There is no GitHub Actions workflow |
@@ -39,6 +40,13 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 - The embedding space is bge-m3 (`bge-m3-q8_0`), 1024 dimensions, halfvec,
   HNSW cosine. A different model needs a new column, a migration and a new
   `embed_model` value, never a silent swap.
+- The typeahead has a second space of its own: `suggest_embedding`,
+  halfvec(384), HNSW cosine, with its model in `suggest_embed_model`
+  (migration 0003). It is off until `XOXD_SUGGEST_EMBED_URL` is set. The two
+  spaces never mix. See "Typeahead embedder".
+- A deploy's settings must name only engines the pinned upstream has.
+  `reddit` and `podcastindex` left upstream before the pin. See "Engines
+  removed upstream".
 - The page loads no third-party font, script or stylesheet. `//tests:theme_test`
   refuses a remote `url()` or an `@import`.
 - No dataset or model download on sting. No GitHub hosted runner.
@@ -64,6 +72,11 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
 | `XOXD_EMBED_TOKEN_FILE` | The `searxng-cache` caller key, mounted from a Secret |
 | `XOXD_EMBED_CA_FILE` | The CA of the switch's in-cluster TLS listener. Unset: the image's system trust store. blahaj does not set it today, so the listener must present a publicly trusted certificate for `models.xoxd.ai`. Unproven: if it does not, every embed fails and the semantic key and neighbours stay off (exact hits still answer) |
+| `XOXD_SUGGEST_EMBED_URL` | The typeahead embedder's route. Unset, the default: typeahead neighbours use the bge-m3 space |
+| `XOXD_SUGGEST_EMBED_MODEL` | The gateway's model id for the small space, default `multilingual-e5-small` |
+| `XOXD_SUGGEST_EMBED_PREFIX` | Text put before each input, default `query: ` with its space. Set it empty when the gateway row adds the prefix |
+| `XOXD_SUGGEST_EMBED_TIMEOUT` | One deadline for a typeahead embed call, default 0.3 seconds |
+| `XOXD_SUGGEST_EMBED_THRESHOLD` | Cosine distance under which a cached query is a neighbour in the small space, default 0.1 |
 | `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
 | `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit |
 | `XOXD_TWO_PHASE_HTML` | `false`. The SSE path loses slow-engine results (see `searx/stream.py`) |
@@ -87,7 +100,53 @@ connection to the switch and sends `Host: models.xoxd.ai`
 Jess's edit (TIN-8889 `a265257f`). Nothing renders them until a change wires
 them in after her edit.
 
+## Typeahead embedder
+
+The candidate model is `multilingual-e5-small` (intfloat, MIT licence, 384
+dimensions, about 118 million parameters). No model is downloaded by this
+repository or on sting. The typeahead uses the small space only when
+`XOXD_SUGGEST_EMBED_URL` is set. The gateway must then serve:
+
+- `POST /v1/embeddings` with body `{"model": "<id>", "input": ["<text>"]}` and
+  the OpenAI reply shape, as the bge-m3 route does.
+- One vector of 384 float values per input, mean pooled and L2 normalized. The
+  client refuses a vector whose length is not 384 or whose norm is not 1.
+- The model id in `XOXD_SUGGEST_EMBED_MODEL`, allowed for the caller row
+  `searxng-cache`. The client sends the same caller key, CA file and TLS name
+  as the bge-m3 client.
+- An answer inside `XOXD_SUGGEST_EMBED_TIMEOUT`. Three failures in a row pause
+  the client for 60 seconds, and the typeahead then offers prefix matches only.
+
+E5 models expect a task prefix. The client sends `query: ` before the text on
+both sides, the typed text and the stored query, which is the E5 form for
+matching like with like. The gateway must embed the input as sent.
+
+A search that runs its engines stores its row first. The small vector is then
+written by a background thread, at most 32 waiting, so it adds nothing to the
+search. Rows stored before the variable was set have no small vector. They
+gain one when a search stores them again, and every row expires within 24
+hours.
+
+Unproven: the default threshold 0.1 is not measured on live queries, and no
+latency of the small model on the gateway is measured.
+
+## Engines removed upstream
+
+Upstream removed two engines before the pin `fd29de6c55`: `reddit` in
+`702f702f9b` ("requires authentication now") and `podcastindex` in
+`f5be39e245`. The vendoring list is not the cause: `paths` carries the whole
+`searx` tree, and the tree has neither module. The image's default
+`settings.yml` names neither engine. The load errors come from the deploy's
+settings: blahaj `tofu/stacks/searxng/modules/searxng/templates/settings.yml.tftpl`
+still has a `podcastindex` entry and a `reddit` entry, and
+`use_default_settings: true` adds them to the defaults. The fix is to delete
+those two entries in blahaj. `//tests:settings_test` holds this repository's
+side: every engine the default settings name has a module.
+
 ## Cache schema rollout and rollback
+
+0003 adds two nullable columns and one index. An image from before 0003 runs
+against the table unchanged, so a rollback needs no schema step.
 
 0002 drops the MiniLM `vector(384)` column and adds `halfvec(1024)`. The two
 images cannot share the table:
@@ -108,9 +167,12 @@ images cannot share the table:
 
 - The SQL in `xoxd_search/migrations/` has not run against PostgreSQL with
   pgvector: `halfvec`, `halfvec_cosine_ops`, HNSW, the `ESCAPE` clause and
-  `SET hnsw.iterative_scan`. Every cache and suggest test runs on `FakeDB`.
+  `SET hnsw.iterative_scan`. That includes 0003. Every cache and suggest test runs on `FakeDB`.
   The proof is a pgvector-backed test on the GF cell.
 - No test boots `searx.webapp`. `//tests:version_test` proves `searx.version`
   imports without git; the full app import needs the image's venv.
+- "Save these settings as a link" on the preferences page has not been seen
+  in a browser. Its two new strings go through gettext and have no
+  translation yet, so every locale shows them in English.
 - `//image:image` is built only on the GF cell, which pulls the base by digest.
 

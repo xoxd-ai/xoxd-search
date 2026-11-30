@@ -33,6 +33,8 @@
     "searx/templates/simple/base.html",
     "searx/templates/simple/head_extra.html",
     "searx/templates/simple/index.html",
+    "searx/templates/simple/preferences.html",
+    "searx/templates/simple/preferences/save_link.html",
     "searx/templates/simple/results.html",
     "searx/valkeydb.py",
     "searx/webapp.py"
