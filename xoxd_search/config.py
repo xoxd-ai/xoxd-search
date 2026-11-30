@@ -57,6 +57,22 @@ class Config:
     # One deadline for the whole embed call: DNS, connect, TLS, send and read.
     # A watchdog shuts the socket down at the deadline (embed._Watchdog).
     embed_timeout: float = 0.8
+    # Seconds a search waits for its vector before it runs its engines. 0: the
+    # search waits the whole embed_timeout. Past the budget the search runs
+    # uncached, the call goes on in the background under embed_timeout, and
+    # the stored row gets the vector when it arrives.
+    embed_request_budget: float = 0.0
+    # Background embeds and stores waiting or running. Past it a search skips
+    # its embed, or its store, rather than queue behind a slow backend.
+    background_backlog: int = 32
+
+    # Store the results after the response, off the request thread.
+    cache_store_async: bool = False
+
+    # Seconds from the start of a search, the cache lookup included, after
+    # which it answers with the engines that have answered. 0: off, each search
+    # waits for its slowest engine's timeout as SearXNG does.
+    search_deadline: float = 0.0
 
     # Cosine distance (1 - cosine similarity) under which a cached query
     # answers a new one. bge-m3 vectors are unit length.
@@ -85,6 +101,17 @@ class Config:
     def embedding_enabled(self) -> bool:
         return bool(self.embed_url)
 
+    # The least an engine gets under the deadline, so a search that spent the
+    # deadline in its cache lookup still asks its engines briefly.
+    MIN_ENGINE_TIMEOUT = 0.2
+
+    def engine_timeout(self, actual_timeout: float, elapsed: float) -> float:
+        """The engines' timeout under ``search_deadline``. ``elapsed`` is the
+        time the search spent before it sent its engines."""
+        if self.search_deadline <= 0:
+            return actual_timeout
+        return min(actual_timeout, max(self.search_deadline - elapsed, self.MIN_ENGINE_TIMEOUT))
+
     @classmethod
     def from_env(cls, env: t.Mapping[str, str] | None = None) -> "Config":
         env = os.environ if env is None else env
@@ -99,6 +126,10 @@ class Config:
             embed_ca_file=env.get("XOXD_EMBED_CA_FILE", "").strip(),
             embed_tls_server_name=env.get("XOXD_EMBED_TLS_SERVER_NAME", "").strip() or cls.embed_tls_server_name,
             embed_timeout=_float(env, "XOXD_EMBED_TIMEOUT", cls.embed_timeout),
+            embed_request_budget=_float(env, "XOXD_EMBED_REQUEST_BUDGET", cls.embed_request_budget),
+            background_backlog=_int(env, "XOXD_BACKGROUND_BACKLOG", cls.background_backlog),
+            cache_store_async=_bool(env, "XOXD_CACHE_STORE_ASYNC", cls.cache_store_async),
+            search_deadline=_float(env, "XOXD_SEARCH_DEADLINE", cls.search_deadline),
             semantic_threshold=_float(env, "SEARXNG_PG_SEMANTIC_THRESHOLD", cls.semantic_threshold),
             suggest_enabled=_bool(env, "XOXD_SUGGEST_ENABLED", cls.suggest_enabled),
             suggest_min_chars=_int(env, "XOXD_SUGGEST_MIN_CHARS", cls.suggest_min_chars),
@@ -131,6 +162,10 @@ class Config:
             raise ValueError("XOXD_SUGGEST_NEIGHBOUR_THRESHOLD must be a cosine distance between 0 and 1")
         if self.pg_pool_timeout <= 0 or self.embed_timeout <= 0 or self.suggest_upstream_timeout <= 0:
             raise ValueError("XOXD_PG_POOL_TIMEOUT, XOXD_EMBED_TIMEOUT and XOXD_SUGGEST_UPSTREAM_TIMEOUT must be positive")
+        if self.embed_request_budget < 0 or self.search_deadline < 0:
+            raise ValueError("XOXD_EMBED_REQUEST_BUDGET and XOXD_SEARCH_DEADLINE must not be negative")
+        if self.background_backlog < 1:
+            raise ValueError("XOXD_BACKGROUND_BACKLOG must be positive")
         if self.embed_url and not self.embed_url.startswith(("https://", "http://")):
             raise ValueError("XOXD_EMBED_URL must be an http or https URL")
         if self.suggest_limit < 1 or self.suggest_min_chars < 1 or self.suggest_min_hits < 1 or self.suggest_rate_per_minute < 1:

@@ -23,7 +23,7 @@ import searx.valkeydb
 from searx.plugins import Plugin, PluginInfo
 
 from xoxd_search import migrate, runtime
-from xoxd_search.cache import SearchParams, serialize_results
+from xoxd_search.cache import SearchParams, restore_results, serialize_results
 
 if t.TYPE_CHECKING:
     from searx.extended_types import SXNG_Request
@@ -80,11 +80,21 @@ class SXNGPlugin(Plugin):
             return True
         search._xoxd_embedding = found.embedding  # pylint: disable=protected-access
         search._xoxd_embed_tried = found.embed_tried  # pylint: disable=protected-access
+        search._xoxd_pending = found.pending  # pylint: disable=protected-access
         if found.results is None:
             search._pg_cache_hit = False  # pylint: disable=protected-access
             return True
-        for result in found.results:
-            search.result_container.add_result(result)
+        restored = restore_results(found.results)
+        if not restored:
+            search._pg_cache_hit = False  # pylint: disable=protected-access
+            return True
+        # ResultContainer has no add_result. One extend call keeps the stored
+        # order as the merge positions; each dict names its own engine.
+        container = search.result_container
+        container.extend(None, [result for _, result in restored])
+        from searx.engines import engines  # pylint: disable=import-outside-toplevel
+        if any(getattr(engines.get(name), "paging", False) for name, _ in restored):
+            container.paging = True
         search._pg_cache_hit = True  # pylint: disable=protected-access
         self.log.debug("PG cache %s hit (%d results)", found.kind, len(found.results))
         return False
@@ -103,6 +113,7 @@ class SXNGPlugin(Plugin):
                 results,
                 getattr(search, "_xoxd_embedding", None),
                 embed_tried=getattr(search, "_xoxd_embed_tried", False),
+                pending=getattr(search, "_xoxd_pending", None),
             )
         except Exception as exc:  # pylint: disable=broad-except
             self.log.warning("PG cache write error: %s", exc.__class__.__name__)

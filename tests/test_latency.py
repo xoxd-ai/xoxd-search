@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Search latency: cache hits that answer, the embed budget, the background
+store and the overall deadline (TIN-8889)."""
+
+from __future__ import annotations
+
+import ast
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).absolute().parent))
+
+from fakes import FakeDB, FakeGateway, axis  # noqa: E402
+
+from xoxd_search import cache  # noqa: E402
+from xoxd_search.config import Config  # noqa: E402
+from xoxd_search.embed import EmbedClient  # noqa: E402
+
+ROOT = Path(__file__).absolute().parents[1]
+SEARX = ROOT / "third_party" / "searxng" / "searx"
+URL = "https://models-switch.models.svc:8443/v1/embeddings"
+
+
+def params(q="rust async"):
+    return cache.SearchParams(q, "general", "en", 1, 0)
+
+
+class SlowGateway(FakeGateway):
+    """Answers after ``delay`` seconds, or once ``gate`` is set."""
+
+    def __init__(self, table, delay=0.0, gate: threading.Event | None = None):
+        super().__init__(table)
+        self.delay = delay
+        self.gate = gate
+
+    def __call__(self, url, body, headers, timeout):
+        if self.gate is not None:
+            self.gate.wait(5)
+        else:
+            time.sleep(self.delay)
+        return super().__call__(url, body, headers, timeout)
+
+
+def until(cond, seconds=5.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
+def make(gw, **kw):
+    cfg = Config(embed_url=URL, **kw)
+    db = FakeDB()
+    return cache.ResultCache(db, EmbedClient(cfg, transport=gw), cfg), db
+
+
+# --- cache hits answer --------------------------------------------------------
+
+
+def test_the_vendored_container_has_extend_and_no_add_result():
+    tree = ast.parse((SEARX / "results.py").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ResultContainer"]
+    methods = {n.name for n in cls.body if isinstance(n, ast.FunctionDef)}
+    assert "extend" in methods and "add_result" not in methods
+
+
+def test_pg_cache_restores_a_hit_through_extend():
+    # The live image called result_container.add_result, which raised on every
+    # hit; SearXNG logged it and ran the engines again.
+    src = (SEARX / "plugins" / "pg_cache.py").read_text()
+    attrs = {n.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Attribute)}
+    assert "add_result" not in attrs
+    assert "extend" in attrs and "restore_results" in src
+
+
+def test_restore_drops_derived_fields_and_keeps_order():
+    rows = [
+        {"url": "https://a.test/", "title": "a", "engine": "bing", "parsed_url": ["https", "a.test"],
+         "positions": ["1"], "score": 3.0, "template": "default.html"},
+        {"title": "no url"},
+        {"url": "https://b.test/", "engine": "mwmbl"},
+    ]
+    out = cache.restore_results(rows)
+    assert [e for e, _ in out] == ["bing", "mwmbl"]
+    assert out[0][1] == {"url": "https://a.test/", "title": "a", "engine": "bing", "template": "default.html"}
+
+
+def test_serialize_reads_typed_results_without_a_dict():
+    class Typed:
+        __slots__ = ("url", "title", "engine", "parsed_url")
+        __struct_fields__ = ("url", "title", "engine", "parsed_url")
+
+        def __init__(self):
+            self.url = "https://t.test/"
+            self.title = "typed"
+            self.engine = "mwmbl"
+            self.parsed_url = None
+
+    assert cache.serialize_results([Typed()]) == [
+        {"url": "https://t.test/", "title": "typed", "engine": "mwmbl", "parsed_url": None}
+    ]
+
+
+# --- embed budget ---------------------------------------------------------------
+
+
+def test_budget_zero_embeds_inline_as_before():
+    rc, _ = make(SlowGateway({"rust async": axis(1)}, delay=0.05))
+    found = rc.lookup(params())
+    assert found.embedding is not None and found.pending is None
+
+
+def test_a_slow_embed_is_cut_at_the_budget_and_its_vector_lands_later():
+    gw = SlowGateway({"rust async": axis(1)}, delay=0.4)
+    rc, db = make(gw, embed_request_budget=0.05)
+    t0 = time.monotonic()
+    found = rc.lookup(params())
+    assert time.monotonic() - t0 < 0.3
+    assert found.kind == "miss" and found.embedding is None and found.embed_tried
+    assert found.pending is not None
+    assert rc.store(params(), [{"url": "u"}], None, embed_tried=True, pending=found.pending)
+    assert db.rows[params().key]["vec"] is None
+    assert until(lambda: db.rows[params().key]["vec"] is not None)
+    assert len(gw.requests) == 1
+
+
+def test_a_fast_embed_inside_the_budget_still_finds_a_neighbour():
+    gw = FakeGateway({"rust async": axis(1), "async rust": axis(1, tilt=0.2, j=2)})
+    rc, _ = make(gw, embed_request_budget=0.5)
+    rc.store(params("rust async"), [{"url": "https://tokio.test"}], None)
+    found = rc.lookup(params("async rust"))
+    assert found.kind == "semantic" and found.pending is None
+
+
+def test_a_full_backlog_skips_the_embed_instead_of_queueing():
+    gate = threading.Event()
+    gw = SlowGateway({"a": axis(1), "b": axis(2)}, gate=gate)
+    rc, _ = make(gw, embed_request_budget=0.02, background_backlog=1)
+    first = rc.lookup(params("a"))
+    t0 = time.monotonic()
+    second = rc.lookup(params("b"))
+    assert time.monotonic() - t0 < 0.02 + 0.2
+    assert first.pending is not None and second.pending is None and second.embed_tried
+    gate.set()
+    assert until(lambda: first.pending.done())
+
+
+# --- background store -----------------------------------------------------------
+
+
+def test_async_store_returns_before_the_write_and_waits_for_the_vector():
+    gw = SlowGateway({"rust async": axis(1)}, delay=0.2)
+    rc, db = make(gw, embed_request_budget=0.02, cache_store_async=True)
+    found = rc.lookup(params())
+    assert rc.store(params(), [{"url": "u"}], None, embed_tried=True, pending=found.pending)
+    assert until(lambda: params().key in db.rows and db.rows[params().key]["vec"] is not None)
+
+
+def test_async_store_off_writes_on_the_request_thread():
+    rc, db = make(FakeGateway({"rust async": axis(1)}))
+    assert rc.store(params(), [{"url": "u"}], axis(1))
+    assert params().key in db.rows
+
+
+# --- overall deadline -----------------------------------------------------------
+
+
+def test_deadline_off_keeps_searxng_timeouts():
+    assert Config().engine_timeout(5.0, 0.7) == 5.0
+
+
+def test_deadline_counts_the_lookup_and_keeps_a_floor():
+    cfg = Config(search_deadline=2.0)
+    assert cfg.engine_timeout(5.0, 0.5) == pytest.approx(1.5)
+    assert cfg.engine_timeout(1.0, 0.5) == 1.0
+    assert cfg.engine_timeout(5.0, 3.0) == Config.MIN_ENGINE_TIMEOUT
+
+
+def test_the_search_overlay_applies_the_deadline():
+    src = (SEARX / "search" / "__init__.py").read_text()
+    assert "engine_timeout(actual_timeout" in src and "_xoxd_created = default_timer()" in src
+
+
+def test_latency_settings_read_the_env_and_default_to_current_behaviour():
+    cfg = Config.from_env({})
+    assert (cfg.embed_request_budget, cfg.cache_store_async, cfg.search_deadline) == (0.0, False, 0.0)
+    cfg = Config.from_env(
+        {
+            "XOXD_EMBED_REQUEST_BUDGET": "0.15",
+            "XOXD_CACHE_STORE_ASYNC": "true",
+            "XOXD_SEARCH_DEADLINE": "2.5",
+            "XOXD_BACKGROUND_BACKLOG": "8",
+        }
+    )
+    assert (cfg.embed_request_budget, cfg.cache_store_async, cfg.search_deadline, cfg.background_backlog) == (
+        0.15,
+        True,
+        2.5,
+        8,
+    )
+    with pytest.raises(ValueError):
+        Config.from_env({"XOXD_SEARCH_DEADLINE": "-1"})
