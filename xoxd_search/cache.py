@@ -145,24 +145,38 @@ class Lookup:
     kind: str  # "exact", "semantic" or "miss"
     embedding: list[float] | None = None
     distance: float | None = None
+    # True when the lookup already asked the gateway, or gave up on the pool.
+    # ``store`` then never embeds again: a second call after a timeout costs a
+    # second timeout on the request path.
+    embed_tried: bool = False
+
+
+def _is_pool_timeout(exc: BaseException) -> bool:
+    """psycopg_pool.PoolTimeout, matched by name so tests need no psycopg."""
+    return any(c.__name__ == "PoolTimeout" for c in type(exc).__mro__)
 
 
 class ResultCache:
+    """Lookup and store. No pool connection is held while the gateway embeds:
+    the exact read returns its connection first, and the semantic read takes a
+    new one after the vector arrives. A pool wait past ``pg_pool_timeout``
+    fails open, so the search runs its engines."""
+
     def __init__(self, pool: t.Any, embedder: EmbedClient | None, cfg: Config):
         self.pool = pool
         self.embedder = embedder
         self.cfg = cfg
 
-    def lookup(self, params: SearchParams) -> Lookup:
+    def _exact(self, params: SearchParams) -> list[dict[str, t.Any]] | None:
         with self.pool.connection() as conn:
             row = conn.execute(EXACT_SQL, (params.key,)).fetchone()
-            if row:
-                conn.execute(HIT_SQL, (params.key,))
-                return Lookup(_decode(row[0]), "exact")
+            if not row:
+                return None
+            conn.execute(HIT_SQL, (params.key,))
+            return _decode(row[0])
 
-            vec = self.embedder.embed(params.query) if self.embedder else None
-            if vec is None:
-                return Lookup(None, "miss")
+    def _nearest(self, params: SearchParams, vec: list[float]) -> tuple[t.Any, ...] | None:
+        with self.pool.connection() as conn:
             row = conn.execute(
                 SEMANTIC_SQL,
                 {
@@ -176,29 +190,68 @@ class ResultCache:
             ).fetchone()
             if row and row[3] is not None and float(row[3]) < self.cfg.semantic_threshold:
                 conn.execute(HIT_SQL, (row[0],))
-                return Lookup(_decode(row[1]), "semantic", vec, float(row[3]))
-            return Lookup(None, "miss", vec)
+                return row
+            return None
 
-    def store(self, params: SearchParams, results: list[dict[str, t.Any]], embedding: list[float] | None) -> bool:
+    def lookup(self, params: SearchParams) -> Lookup:
+        try:
+            exact = self._exact(params)
+        except Exception as exc:  # pylint: disable=broad-except
+            if not _is_pool_timeout(exc):
+                raise
+            log.warning("PG cache pool busy; search runs uncached")
+            return Lookup(None, "miss", embed_tried=True)
+        if exact is not None:
+            return Lookup(exact, "exact")
+
+        if self.embedder is None:
+            return Lookup(None, "miss")
+        vec = self.embedder.embed(params.query)
+        if vec is None:
+            return Lookup(None, "miss", embed_tried=True)
+        try:
+            row = self._nearest(params, vec)
+        except Exception as exc:  # pylint: disable=broad-except
+            if not _is_pool_timeout(exc):
+                raise
+            log.warning("PG cache pool busy; semantic lookup skipped")
+            return Lookup(None, "miss", vec, embed_tried=True)
+        if row is not None:
+            return Lookup(_decode(row[1]), "semantic", vec, float(row[3]), embed_tried=True)
+        return Lookup(None, "miss", vec, embed_tried=True)
+
+    def store(
+        self,
+        params: SearchParams,
+        results: list[dict[str, t.Any]],
+        embedding: list[float] | None,
+        embed_tried: bool = False,
+    ) -> bool:
         if not results:
             return False
-        if embedding is None and self.embedder is not None:
+        if embedding is None and self.embedder is not None and not embed_tried:
             embedding = self.embedder.embed(params.query)
-        with self.pool.connection() as conn:
-            conn.execute(
-                STORE_SQL,
-                {
-                    "key": params.key,
-                    "query": params.query[:500],
-                    "categories": params.categories,
-                    "language": params.language,
-                    "pageno": params.pageno,
-                    "safesearch": params.safesearch,
-                    "count": len(results),
-                    "results": json.dumps(results, ensure_ascii=False),
-                    "vec": vector_literal(embedding) if embedding is not None else None,
-                    "model": self.cfg.embed_model if embedding is not None else None,
-                    "ttl": params.ttl,
-                },
-            )
+        try:
+            with self.pool.connection() as conn:
+                conn.execute(
+                    STORE_SQL,
+                    {
+                        "key": params.key,
+                        "query": params.query[:500],
+                        "categories": params.categories,
+                        "language": params.language,
+                        "pageno": params.pageno,
+                        "safesearch": params.safesearch,
+                        "count": len(results),
+                        "results": json.dumps(results, ensure_ascii=False),
+                        "vec": vector_literal(embedding) if embedding is not None else None,
+                        "model": self.cfg.embed_model if embedding is not None else None,
+                        "ttl": params.ttl,
+                    },
+                )
+        except Exception as exc:  # pylint: disable=broad-except
+            if not _is_pool_timeout(exc):
+                raise
+            log.warning("PG cache pool busy; results not stored")
+            return False
         return True

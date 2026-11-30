@@ -109,7 +109,9 @@ class Suggester:
         """Keep the queries ``suggest_min_hits`` distinct clients searched."""
         if self.clients is None:
             return []
-        return [q for q in queries if self.clients.count(q) >= self.cfg.suggest_min_hits]
+        queries = list(queries)
+        counts = self.clients.counts(queries)
+        return [q for q, n in zip(queries, counts) if n >= self.cfg.suggest_min_hits]
 
     # --- sources -------------------------------------------------------------
 
@@ -202,11 +204,21 @@ class Suggester:
         if upstream is not None:
             futures["upstream"] = _POOL.submit(upstream, text, language)
 
-        timeout = max(self.cfg.suggest_upstream_timeout, self.cfg.embed_timeout) + 0.2
+        # One deadline for every source together, not one wait per source in
+        # turn. A source still running at the deadline answers nothing; its
+        # thread finishes in the pool and its result is dropped.
+        deadline = max(self.cfg.suggest_upstream_timeout, self.cfg.embed_timeout) + 0.2
+        concurrent.futures.wait(futures.values(), timeout=deadline)
         got: dict[str, list[str]] = {}
+        late = False
         for name, fut in futures.items():
+            if not fut.done():
+                log.debug("suggest source %s missed the deadline", name)
+                got[name] = []
+                late = True
+                continue
             try:
-                got[name] = list(fut.result(timeout=timeout) or [])
+                got[name] = list(fut.result() or [])
             except Exception as exc:  # pylint: disable=broad-except
                 log.debug("suggest source %s failed: %s", name, exc.__class__.__name__)
                 got[name] = []
@@ -218,7 +230,9 @@ class Suggester:
             got["neighbours"],
             limit=self.cfg.suggest_limit,
         )
-        self._remember(key, items)
+        # A list missing a late source is not kept, so the next keystroke asks again.
+        if not late:
+            self._remember(key, items)
         return items
 
 

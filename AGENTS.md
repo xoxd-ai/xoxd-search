@@ -59,6 +59,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | Variable | Meaning |
 |---|---|
 | `SEARXNG_PG_CACHE_URL` | The cache database. Unset: cache and cached suggestions are off |
+| `XOXD_PG_POOL_TIMEOUT` | Seconds a request waits for a pool connection, default 0.5. Past it the cache fails open: the search runs its engines and stores nothing |
 | `XOXD_EMBED_URL` | `https://models-xoxd.models.svc.cluster.local:443/v1/embeddings`, dialled with TLS server name `models.xoxd.ai` (`XOXD_EMBED_TLS_SERVER_NAME`) |
 | `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
 | `XOXD_EMBED_TOKEN_FILE` | The `searxng-cache` caller key, mounted from a Secret |
@@ -66,6 +67,20 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
 | `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit |
 | `XOXD_TWO_PHASE_HTML` | `false`. The SSE path loses slow-engine results (see `searx/stream.py`) |
+
+The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
+`GRANIAN_BACKPRESSURE=16` (`image/BUILD.bazel`, `//tests:image_test`). A
+Deployment env entry overrides them. Two workers hold two copies of the app,
+so the pod's memory limit must allow about twice one worker's resident size.
+
+The embed call has one deadline, `XOXD_EMBED_TIMEOUT` (default 0.8 seconds),
+for connect, TLS, send and read together. Each thread keeps one keep-alive
+connection to the switch and sends `Host: models.xoxd.ai`
+(`XOXD_EMBED_TLS_SERVER_NAME`).
+
+`xoxd_search/brand.py` holds DRAFT display name, motto and about text for
+Jess's edit (TIN-8889 `a265257f`). Nothing renders them until a change wires
+them in after her edit.
 
 ## Cache schema rollout and rollback
 

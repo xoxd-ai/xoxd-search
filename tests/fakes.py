@@ -189,6 +189,8 @@ class FakeValkey:
         self.counters: dict[str, int] = {}
         self.expiries: dict[str, int] = {}
         self.gets = 0
+        # pfcount calls outside a pipeline, and pipeline executions.
+        self.round_trips = 0
 
     def get(self, key):
         self.gets += 1
@@ -212,7 +214,11 @@ class FakeValkey:
         return int(len(self.sets[key]) > before)
 
     def pfcount(self, key):
+        self.round_trips += 1
         return len(self.sets.get(key, ()))
+
+    def pipeline(self, transaction=True):
+        return FakePipeline(self, transaction)
 
     def incr(self, key):
         self.counters[key] = self.counters.get(key, 0) + 1
@@ -221,6 +227,25 @@ class FakeValkey:
     def expire(self, key, ttl):
         self.expiries[key] = ttl
         return True
+
+
+class FakePipeline:
+    """Queues pfcount calls and answers them in one ``execute`` round trip."""
+
+    def __init__(self, valkey: FakeValkey, transaction: bool):
+        self.valkey = valkey
+        self.transaction = transaction
+        self.queued: list[str] = []
+
+    def pfcount(self, key):
+        self.queued.append(key)
+        return self
+
+    def execute(self):
+        self.valkey.round_trips += 1
+        out = [len(self.valkey.sets.get(k, ())) for k in self.queued]
+        self.queued = []
+        return out
 
 
 class FakeGateway:

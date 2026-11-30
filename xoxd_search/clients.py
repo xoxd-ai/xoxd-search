@@ -64,6 +64,26 @@ class ClientCounter:
         except Exception as exc:  # pylint: disable=broad-except
             log.debug("client record failed: %s", exc.__class__.__name__)
 
+    def counts(self, queries: t.Sequence[str]) -> list[int]:
+        """The askers of each query in one Valkey round trip (a pipeline).
+
+        A client without ``pipeline`` is asked one query at a time. On any
+        failure every count is 0 (fail closed)."""
+        if self.valkey is None or not queries:
+            return [0] * len(queries)
+        keys = [CLIENTS_PREFIX + query_digest(q) for q in queries]
+        try:
+            make_pipe = getattr(self.valkey, "pipeline", None)
+            if make_pipe is None:
+                return [int(self.valkey.pfcount(k)) for k in keys]
+            pipe = make_pipe(transaction=False)
+            for k in keys:
+                pipe.pfcount(k)
+            return [int(n) for n in pipe.execute()]
+        except Exception as exc:  # pylint: disable=broad-except
+            log.debug("client count failed: %s", exc.__class__.__name__)
+            return [0] * len(queries)
+
     def count(self, query: str) -> int:
         if self.valkey is None:
             return 0

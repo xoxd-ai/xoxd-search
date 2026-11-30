@@ -79,6 +79,7 @@ class SXNGPlugin(Plugin):
             self.log.warning("PG cache read error: %s", exc.__class__.__name__)
             return True
         search._xoxd_embedding = found.embedding  # pylint: disable=protected-access
+        search._xoxd_embed_tried = found.embed_tried  # pylint: disable=protected-access
         if found.results is None:
             search._pg_cache_hit = False  # pylint: disable=protected-access
             return True
@@ -97,7 +98,12 @@ class SXNGPlugin(Plugin):
         params = SearchParams.from_search_query(search.search_query)
         try:
             results = serialize_results(search.result_container.get_ordered_results())
-            cache.store(params, results, getattr(search, "_xoxd_embedding", None))
+            cache.store(
+                params,
+                results,
+                getattr(search, "_xoxd_embedding", None),
+                embed_tried=getattr(search, "_xoxd_embed_tried", False),
+            )
         except Exception as exc:  # pylint: disable=broad-except
             self.log.warning("PG cache write error: %s", exc.__class__.__name__)
         return None

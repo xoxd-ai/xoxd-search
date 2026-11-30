@@ -18,6 +18,7 @@ import logging
 import math
 import http.client
 import ssl
+import threading
 import time
 import typing as t
 import urllib.error
@@ -55,27 +56,105 @@ class _NamedTLSConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(self.sock, server_hostname=self._server_name or self.host)
 
 
+class _Deadline:
+    """One monotonic deadline for a whole call. Every socket wait is capped at
+    what is left of it, and it is checked again between waits, so a slow
+    trickle of bytes cannot stretch a call past it."""
+
+    def __init__(self, seconds: float, clock: t.Callable[[], float] = time.monotonic):
+        self._clock = clock
+        self._at = clock() + seconds
+
+    def left(self) -> float:
+        left = self._at - self._clock()
+        if left <= 0:
+            raise TimeoutError("embed deadline passed")
+        return left
+
+    def arm(self, conn: http.client.HTTPConnection) -> None:
+        left = self.left()
+        conn.timeout = left
+        if conn.sock is not None:
+            conn.sock.settimeout(left)
+
+
+# A reused keep-alive connection the server closed while idle fails before any
+# reply byte; the call then retries once on a new connection.
+_STALE = (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
 def _https_transport(ca_file: str, server_name: str) -> Transport:
+    """POST over one keep-alive connection per thread.
+
+    Each thread keeps its own connection, so no two requests share a socket.
+    The request carries ``Host: <server_name>``, the name the switch routes
+    on, while the socket dials the Service address in the URL."""
     context = ssl.create_default_context(cafile=ca_file or None)
+    local = threading.local()
+
+    def _connection(parts: urllib.parse.SplitResult) -> tuple[http.client.HTTPConnection, bool]:
+        key = (parts.scheme, parts.hostname, parts.port)
+        conn = getattr(local, "conns", {}).get(key)
+        if conn is not None:
+            return conn, True
+        if parts.scheme == "https":
+            conn = _NamedTLSConnection(parts.hostname or "", parts.port, server_name, context=context)
+        else:
+            conn = http.client.HTTPConnection(parts.hostname or "", parts.port)
+        if not hasattr(local, "conns"):
+            local.conns = {}
+        local.conns[key] = conn
+        return conn, False
+
+    def _drop(parts: urllib.parse.SplitResult) -> None:
+        conn = getattr(local, "conns", {}).pop((parts.scheme, parts.hostname, parts.port), None)
+        if conn is not None:
+            conn.close()
+
+    def _exchange(
+        conn: http.client.HTTPConnection, path: str, body: bytes, headers: dict[str, str], deadline: _Deadline
+    ) -> tuple[http.client.HTTPResponse, bytes]:
+        deadline.arm(conn)
+        if conn.sock is None:
+            conn.connect()
+        deadline.arm(conn)
+        conn.request("POST", path, body=body, headers=headers)
+        deadline.arm(conn)
+        resp = conn.getresponse()
+        chunks: list[bytes] = []
+        while True:
+            deadline.arm(conn)
+            chunk = resp.read1(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return resp, b"".join(chunks)
 
     def send(url: str, body: bytes, headers: dict[str, str], timeout: float) -> bytes:
+        deadline = _Deadline(timeout)
         parts = urllib.parse.urlsplit(url)
-        if parts.scheme == "https":
-            conn: http.client.HTTPConnection = _NamedTLSConnection(
-                parts.hostname or "", parts.port, server_name, timeout=timeout, context=context
-            )
-        else:
-            conn = http.client.HTTPConnection(parts.hostname or "", parts.port, timeout=timeout)
+        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        headers = dict(headers)
+        if server_name:
+            headers["Host"] = server_name
+        conn, reused = _connection(parts)
         try:
-            path = parts.path + (f"?{parts.query}" if parts.query else "")
-            conn.request("POST", path or "/", body=body, headers=headers)
-            resp = conn.getresponse()
-            data = resp.read()
-            if resp.status != 200:
-                raise EmbedError(f"gateway answered {resp.status}")
-            return data
-        finally:
-            conn.close()
+            try:
+                resp, data = _exchange(conn, path, body, headers, deadline)
+            except _STALE:
+                if not reused:
+                    raise
+                _drop(parts)
+                conn, _ = _connection(parts)
+                resp, data = _exchange(conn, path, body, headers, deadline)
+        except BaseException:
+            _drop(parts)
+            raise
+        if resp.status != 200 or resp.will_close:
+            _drop(parts)
+        if resp.status != 200:
+            raise EmbedError(f"gateway answered {resp.status}")
+        return data
 
     return send
 
@@ -120,25 +199,47 @@ class EmbedClient:
         self._token: str | None = None
         self._off_until = 0.0
         self._failures = 0
+        # Searches and suggests embed from many threads at once.
+        self._state = threading.Lock()
 
     def _bearer(self) -> str:
-        if self._token is None:
+        token = self._token
+        if token is None:
             token = ""
             if self.cfg.embed_token_file:
                 with open(self.cfg.embed_token_file, encoding="ascii") as fh:
                     token = fh.read().strip()
             self._token = token
-        return self._token
+        return token
 
-    def _pause(self, reason: str) -> None:
+    def _pause_locked(self, reason: str) -> None:
         if self._clock() >= self._off_until:
             # The query text is never logged.
             log.warning("embedding off for %.0f seconds: %s", self.RETRY_AFTER, reason)
         self._off_until = self._clock() + self.RETRY_AFTER
 
+    def _pause(self, reason: str) -> None:
+        with self._state:
+            self._pause_locked(reason)
+
+    def _failed(self, reason: str) -> None:
+        with self._state:
+            self._failures += 1
+            if self._failures >= self.PAUSE_AFTER:
+                self._pause_locked(f"{self._failures} failures in a row, last {reason}")
+                self._failures = 0
+                return
+        log.info("embedding failed: %s", reason)
+
+    @property
+    def paused(self) -> bool:
+        with self._state:
+            return self._clock() < self._off_until
+
     def embed(self, text: str) -> list[float] | None:
-        if not self.cfg.embedding_enabled or self._clock() < self._off_until:
+        if not self.cfg.embedding_enabled or self.paused:
             return None
+        started = self._clock()
         text = normalize_query(text)
         if not text:
             return None
@@ -152,7 +253,11 @@ class EmbedClient:
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
-            raw = self._transport(self.cfg.embed_url, body, headers, self.cfg.embed_timeout)
+            # One budget for the call; reading the key does not extend it.
+            left = self.cfg.embed_timeout - (self._clock() - started)
+            if left <= 0:
+                raise TimeoutError("embed deadline passed")
+            raw = self._transport(self.cfg.embed_url, body, headers, left)
             reply = json.loads(raw)
             data = reply["data"]
             if len(data) != 1:
@@ -168,13 +273,8 @@ class EmbedClient:
             TypeError,
             EmbedError,
         ) as exc:
-            self._failures += 1
-            reason = str(exc) if isinstance(exc, EmbedError) else exc.__class__.__name__
-            if self._failures >= self.PAUSE_AFTER:
-                self._pause(f"{self._failures} failures in a row, last {reason}")
-                self._failures = 0
-            else:
-                log.info("embedding failed: %s", reason)
+            self._failed(str(exc) if isinstance(exc, EmbedError) else exc.__class__.__name__)
             return None
-        self._failures = 0
+        with self._state:
+            self._failures = 0
         return vec
