@@ -56,6 +56,8 @@ def pool() -> t.Any:
                 cfg.pg_url,
                 min_size=1,
                 max_size=cfg.pg_pool_max,
+                # A short wait that fails open; psycopg_pool's default is 30 seconds.
+                timeout=cfg.pg_pool_timeout,
                 open=True,
                 kwargs={"autocommit": True},
                 configure=_configure_connection,

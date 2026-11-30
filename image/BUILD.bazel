@@ -106,7 +106,14 @@ pkg_tar(
 oci_image(
     name = "image",
     base = "@searxng_base_linux_amd64",
+    # Granian reads GRANIAN_* (granian 2.8.2, auto_envvar_prefix). Upstream
+    # runs 1 worker of 4 blocking threads, which searches, image proxy misses
+    # and the probes shared. Backpressure 16 per worker keeps extra
+    # connections in the backlog instead of queued on busy threads. TIN-8889 G2.
     env = {
+        "GRANIAN_BACKPRESSURE": "16",
+        "GRANIAN_BLOCKING_THREADS": "16",
+        "GRANIAN_WORKERS": "2",
         "PYTHONPATH": APP,
         "SEARXNG_ONNX_MODEL_DIR": "",
     },

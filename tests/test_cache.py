@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -286,3 +288,351 @@ def test_missing_key_or_repeated_failure_pauses_the_client(tmp_path):
         assert emb2.embed("q") is None
     assert len(down.requests) == EmbedClient.PAUSE_AFTER
     assert emb2.embed("q") is None and len(down.requests) == EmbedClient.PAUSE_AFTER
+
+
+# --- G4: no pool connection across embed, a short pool wait that fails open -------
+
+
+class PoolTimeout(Exception):
+    """Stands in for psycopg_pool.PoolTimeout; matched by class name."""
+
+
+class CountingPool:
+    """FakeDB behind a pool of ``size`` connections that records how many are
+    out while the gateway embeds, and times out instead of waiting."""
+
+    def __init__(self, db, size=1):
+        self.db = db
+        self.size = size
+        self.out = 0
+        self.busy = False
+
+    @contextlib.contextmanager
+    def connection(self):
+        if self.busy or self.out >= self.size:
+            raise PoolTimeout("couldn't get a connection after 0.50 sec")
+        self.out += 1
+        try:
+            with self.db.connection() as conn:
+                yield conn
+        finally:
+            self.out -= 1
+
+
+class WatchingGateway(FakeGateway):
+    def __init__(self, table, pool, fail=False):
+        super().__init__(table, fail=fail)
+        self.pool = pool
+        self.out_during_embed: list[int] = []
+
+    def __call__(self, url, body, headers, timeout):
+        self.out_during_embed.append(self.pool.out)
+        return super().__call__(url, body, headers, timeout)
+
+
+def test_lookup_returns_the_pool_connection_before_it_embeds():
+    db = FakeDB()
+    pool = CountingPool(db, size=1)
+    cfg = Config(embed_url=URL)
+    gw = WatchingGateway({"rust async": axis(1), "async rust": axis(1, tilt=0.2, j=2)}, pool)
+    rc = cache.ResultCache(pool, EmbedClient(cfg, transport=gw), cfg)
+    rc.store(params("rust async"), [{"url": "https://tokio.test"}], None)
+    # With a pool of one, the semantic read can only run if the exact read
+    # gave its connection back before the embed.
+    found = rc.lookup(params("async rust"))
+    assert found.kind == "semantic"
+    assert gw.out_during_embed == [0, 0]
+
+
+def test_a_busy_pool_fails_open_and_store_does_not_embed():
+    db = FakeDB()
+    pool = CountingPool(db)
+    pool.busy = True
+    emb, gw, cfg = client({"rust async": axis(1)})
+    rc = cache.ResultCache(pool, emb, cfg)
+    found = rc.lookup(params())
+    assert found.kind == "miss" and found.results is None and found.embed_tried
+    assert gw.requests == []
+    assert rc.store(params(), [{"url": "u"}], found.embedding, embed_tried=found.embed_tried) is False
+    assert gw.requests == []
+
+
+def test_a_busy_pool_after_the_embed_keeps_the_vector_for_store():
+    db = FakeDB()
+    pool = CountingPool(db)
+    emb, gw, cfg = client({"rust async": axis(1)})
+    rc = cache.ResultCache(pool, emb, cfg)
+    real_nearest = rc._nearest
+
+    def busy_nearest(p, vec):
+        pool.busy = True
+        try:
+            return real_nearest(p, vec)
+        finally:
+            pool.busy = False
+
+    rc._nearest = busy_nearest
+    found = rc.lookup(params())
+    assert found.kind == "miss" and found.embedding is not None and found.embed_tried
+    assert rc.store(params(), [{"url": "u"}], found.embedding, embed_tried=True)
+    assert len(gw.requests) == 1 and db.rows[params().key]["vec"] is not None
+
+
+def test_store_does_not_embed_again_after_a_failed_embed():
+    db = FakeDB()
+    emb, gw, cfg = client({}, fail=True)
+    rc = cache.ResultCache(db, emb, cfg)
+    found = rc.lookup(params())
+    assert found.kind == "miss" and found.embedding is None and found.embed_tried
+    assert len(gw.requests) == 1
+    assert rc.store(params(), [{"url": "u"}], found.embedding, embed_tried=found.embed_tried)
+    assert len(gw.requests) == 1  # no second embed, no second timeout
+    assert db.rows[params().key]["vec"] is None
+
+
+def test_other_database_errors_still_raise():
+    class Broken:
+        @contextlib.contextmanager
+        def connection(self):
+            raise RuntimeError("connection refused")
+            yield  # pragma: no cover
+
+    rc = cache.ResultCache(Broken(), None, Config())
+    with pytest.raises(RuntimeError):
+        rc.lookup(params())
+
+
+def test_pool_timeout_defaults_to_half_a_second_and_reads_the_env():
+    assert Config().pg_pool_timeout == 0.5
+    assert Config.from_env({"XOXD_PG_POOL_TIMEOUT": "0.25"}).pg_pool_timeout == 0.25
+    with pytest.raises(ValueError):
+        Config.from_env({"XOXD_PG_POOL_TIMEOUT": "0"})
+
+
+# --- G6: one deadline per embed, keep-alive per thread, Host, thread-safe counters ---
+
+
+class _Gateway:
+    """A local HTTP/1.1 gateway that counts connections and can trickle bytes."""
+
+    def __init__(self, vec, trickle=0.0, drop_idle=False):
+        import http.server
+        import threading
+
+        self.connections = 0
+        self.hosts: list[str] = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def setup(self):
+                outer.connections += 1
+                super().setup()
+
+            def do_POST(self):  # noqa: N802
+                outer.hosts.append(self.headers.get("Host"))
+                self.rfile.read(int(self.headers["Content-Length"]))
+                out = json.dumps({"data": [{"embedding": vec, "index": 0}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                if trickle:
+                    for i in range(0, len(out), 256):
+                        self.wfile.write(out[i : i + 256])
+                        self.wfile.flush()
+                        time.sleep(trickle)
+                else:
+                    self.wfile.write(out)
+                if drop_idle:
+                    # Close without a Connection: close header, as a server
+                    # does when its keep-alive idle timer fires.
+                    self.close_connection = True
+
+            def log_message(self, *args):
+                pass
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1/embeddings"
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+def test_embed_reuses_one_connection_per_thread_and_sends_the_host_name():
+    import threading
+
+    vec = axis(7)
+    gw = _Gateway(vec)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=2.0))
+        for _ in range(3):
+            assert emb.embed("hello") == pytest.approx(vec)
+        assert gw.connections == 1
+        assert gw.hosts == ["models.xoxd.ai"] * 3
+
+        other = threading.Thread(target=lambda: emb.embed("hello"))
+        other.start()
+        other.join(5)
+        assert gw.connections == 2  # a second thread opens its own
+    finally:
+        gw.close()
+
+
+def test_embed_reconnects_once_when_the_kept_connection_went_stale():
+    vec = axis(8)
+    gw = _Gateway(vec, drop_idle=True)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=2.0))
+        for _ in range(3):
+            assert emb.embed("a") == pytest.approx(vec)
+        assert gw.connections == 3
+        assert emb._failures == 0
+    finally:
+        gw.close()
+
+
+def test_a_trickling_gateway_cannot_stretch_the_embed_past_its_deadline():
+    # About 20 KB at 256 bytes every 50 milliseconds is about 4 seconds. Each
+    # socket read would finish inside a per-operation 0.4 second timeout.
+    vec = axis(9)
+    gw = _Gateway(vec, trickle=0.05)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.4))
+        started = time.monotonic()
+        assert emb.embed("slow") is None
+        assert time.monotonic() - started < 1.0
+    finally:
+        gw.close()
+
+
+class _RawGateway:
+    """A local socket server that reads one request and then trickles a raw
+    reply one byte at a time, each byte well inside the socket timeout."""
+
+    def __init__(self, head: bytes, tail: bytes = b"", gap: float = 0.05):
+        import socket
+        import threading
+
+        self.lsock = socket.socket()
+        self.lsock.bind(("127.0.0.1", 0))
+        self.lsock.listen(4)
+        self.url = f"http://127.0.0.1:{self.lsock.getsockname()[1]}/v1/embeddings"
+
+        def serve():
+            try:
+                conn, _ = self.lsock.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    conn.recv(65536)
+                    conn.sendall(head)
+                    for i in range(len(tail)):
+                        conn.sendall(tail[i : i + 1])
+                        time.sleep(gap)
+                except OSError:
+                    pass
+
+        threading.Thread(target=serve, daemon=True).start()
+
+    def close(self):
+        self.lsock.close()
+
+
+def test_a_trickled_status_line_and_headers_cannot_stretch_the_embed():
+    # The status line arrives at once. About 100 header bytes at one every
+    # 50 milliseconds is about 5 seconds.
+    head = b"HTTP/1.1 200 OK\r\n"
+    tail = b"Content-Type: application/json\r\nX-Pad: " + b"p" * 40 + b"\r\nContent-Length: 2\r\n\r\n{}"
+    gw = _RawGateway(head, tail)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.4))
+        started = time.monotonic()
+        assert emb.embed("slow") is None
+        assert time.monotonic() - started < 1.0
+        assert emb._failures == 1
+    finally:
+        gw.close()
+
+
+def test_a_trickled_chunk_size_line_cannot_stretch_the_embed():
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+    # A chunk-size line with a 120 byte extension, sent one byte at a time.
+    tail = b"10;" + b"x" * 120 + b"\r\n"
+    gw = _RawGateway(head, tail)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.4))
+        started = time.monotonic()
+        assert emb.embed("slow") is None
+        assert time.monotonic() - started < 1.0
+        assert emb._failures == 1
+    finally:
+        gw.close()
+
+
+def test_the_watchdog_leaves_a_finished_call_on_its_kept_connection():
+    vec = axis(10)
+    gw = _Gateway(vec)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=1.5))
+        assert emb.embed("a") == pytest.approx(vec)
+        time.sleep(1.6)  # past the first call's deadline: its timer was canceled
+        assert emb.embed("b") == pytest.approx(vec)
+        assert gw.connections == 1
+    finally:
+        gw.close()
+
+
+def test_dns_runs_under_the_deadline(monkeypatch):
+    import socket
+
+    from xoxd_search import embed as embed_mod
+
+    def slow(host, *args, **kwargs):
+        time.sleep(2.0)
+        raise socket.gaierror("no lookup in tests")
+
+    monkeypatch.setattr(embed_mod.socket, "getaddrinfo", slow)
+    emb = EmbedClient(Config(embed_url="http://slow.invalid:9/v1/embeddings", embed_timeout=0.3))
+    started = time.monotonic()
+    assert emb.embed("q") is None
+    assert time.monotonic() - started < 1.0
+
+
+def test_key_read_counts_against_the_deadline(tmp_path):
+    now = [0.0]
+    token = tmp_path / "token"
+    token.write_text("k" * 64)
+    seen = []
+
+    def transport(url, body, headers, timeout):
+        seen.append(timeout)
+        raise TimeoutError("slow")
+
+    class SlowClock:
+        def __call__(self):
+            now[0] += 0.3
+            return now[0]
+
+    emb = EmbedClient(Config(embed_url=URL, embed_token_file=str(token), embed_timeout=0.8), transport=transport, clock=SlowClock())
+    assert emb.embed("q") is None
+    assert seen and seen[0] < 0.8
+
+
+def test_pause_counters_are_exact_under_threads():
+    import threading
+
+    down = FakeGateway({}, fail=True)
+    emb = EmbedClient(Config(embed_url=URL), transport=down, clock=lambda: 0.0)
+    emb.PAUSE_AFTER = 10**9  # count only
+    threads = [threading.Thread(target=lambda: [emb.embed("q") for _ in range(200)]) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert emb._failures == 1600

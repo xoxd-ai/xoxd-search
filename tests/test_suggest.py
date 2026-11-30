@@ -223,3 +223,72 @@ def test_rate_limiter_caps_each_client_per_minute():
             raise ConnectionError
 
     assert not clients.RateLimiter(Broken(), per_minute=3).allow("203.0.113.7")
+
+
+# --- G9: one shared deadline, pipelined pfcount ----------------------------------
+
+
+def test_sources_share_one_deadline_instead_of_waiting_in_turn():
+    db = FakeDB()
+    seed(db, "rust async", 3)
+
+    def slow(q, lang):
+        time.sleep(1.5)
+        return ["late"]
+
+    s = make(db, suggest_upstream_timeout=0.3, embed_timeout=0.3)
+    real_prefix = s._prefix
+
+    def slow_prefix(*a):
+        time.sleep(1.5)
+        return real_prefix(*a)
+
+    s._prefix = slow_prefix
+    started = time.monotonic()
+    assert s.suggest("rust", "en", upstream=slow) == []
+    # Two slow sources at 0.5 seconds each in turn would take 1 second.
+    assert time.monotonic() - started < 0.8
+
+
+def test_a_list_missing_a_late_source_is_not_kept_in_valkey():
+    db = FakeDB()
+    seed(db, "rust async", 3)
+    vk = askers(db)
+
+    def slow(q, lang):
+        time.sleep(1.0)
+        return ["late"]
+
+    s = make(db, suggest_upstream_timeout=0.1, embed_timeout=0.1)
+    assert s.suggest("rust", "en", upstream=slow) == ["rust async"]
+    assert not any(k.startswith("xoxd:suggest:v1:") for k in vk.data)
+    assert s.suggest("rust", "en") == ["rust async"]
+    assert any(k.startswith("xoxd:suggest:v1:l:") for k in vk.data)
+
+
+def test_distinct_asker_counts_take_one_pipelined_round_trip():
+    db = FakeDB()
+    for i in range(20):
+        seed(db, f"rust {i:02d}", 3)
+    vk = askers(db)
+    vk.round_trips = 0
+    got = make(db, suggest_limit=8).suggest("rust", "en")
+    assert len(got) == 8
+    assert vk.round_trips == 1
+
+
+def test_counts_without_a_pipeline_or_with_a_broken_one():
+    class NoPipe(FakeValkey):
+        pipeline = None
+
+    vk = NoPipe()
+    counter = clients.ClientCounter(vk)
+    counter.record("a", "198.51.100.1")
+    assert counter.counts(["a", "b"]) == [1, 0]
+
+    class BrokenPipe(FakeValkey):
+        def pipeline(self, transaction=True):
+            raise ConnectionError("valkey down")
+
+    assert clients.ClientCounter(BrokenPipe()).counts(["a", "b"]) == [0, 0]
+    assert clients.ClientCounter(None).counts(["a"]) == [0]

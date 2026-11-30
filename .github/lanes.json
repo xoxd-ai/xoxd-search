@@ -5,7 +5,9 @@
     "tests": {
       "command": "test",
       "targets": [
+        "//tests:brand_test",
         "//tests:cache_test",
+        "//tests:image_test",
         "//tests:settings_test",
         "//tests:suggest_test",
         "//tests:theme_test",

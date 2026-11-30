@@ -42,6 +42,9 @@ class Config:
 
     pg_url: str = ""
     pg_pool_max: int = 5
+    # Seconds a caller waits for a free pool connection. Past it the cache
+    # fails open: the search runs its engines, the suggest source is empty.
+    pg_pool_timeout: float = 0.5
 
     # Embedding gateway (fuzzy models-switch, POST /v1/embeddings).
     embed_url: str = ""
@@ -51,6 +54,8 @@ class Config:
     embed_ca_file: str = ""
     # The name the switch's certificate carries; the URL dials the Service.
     embed_tls_server_name: str = "models.xoxd.ai"
+    # One deadline for the whole embed call: DNS, connect, TLS, send and read.
+    # A watchdog shuts the socket down at the deadline (embed._Watchdog).
     embed_timeout: float = 0.8
 
     # Cosine distance (1 - cosine similarity) under which a cached query
@@ -86,6 +91,7 @@ class Config:
         cfg = cls(
             pg_url=env.get("SEARXNG_PG_CACHE_URL", "").strip(),
             pg_pool_max=_int(env, "XOXD_PG_POOL_MAX", cls.pg_pool_max),
+            pg_pool_timeout=_float(env, "XOXD_PG_POOL_TIMEOUT", cls.pg_pool_timeout),
             embed_url=env.get("XOXD_EMBED_URL", "").strip(),
             embed_model=env.get("XOXD_EMBED_MODEL", "").strip() or EMBED_MODEL,
             embed_dimensions=_int(env, "XOXD_EMBED_DIMENSIONS", EMBED_DIMENSIONS),
@@ -123,6 +129,8 @@ class Config:
             raise ValueError("SEARXNG_PG_SEMANTIC_THRESHOLD must be a cosine distance between 0 and 1")
         if not 0.0 < self.suggest_neighbour_threshold < 1.0:
             raise ValueError("XOXD_SUGGEST_NEIGHBOUR_THRESHOLD must be a cosine distance between 0 and 1")
+        if self.pg_pool_timeout <= 0 or self.embed_timeout <= 0 or self.suggest_upstream_timeout <= 0:
+            raise ValueError("XOXD_PG_POOL_TIMEOUT, XOXD_EMBED_TIMEOUT and XOXD_SUGGEST_UPSTREAM_TIMEOUT must be positive")
         if self.embed_url and not self.embed_url.startswith(("https://", "http://")):
             raise ValueError("XOXD_EMBED_URL must be an http or https URL")
         if self.suggest_limit < 1 or self.suggest_min_chars < 1 or self.suggest_min_hits < 1 or self.suggest_rate_per_minute < 1:

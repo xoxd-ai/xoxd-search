@@ -165,3 +165,33 @@ def test_overlay_calls_only_defined_xoxd_names():
     assert "runtime.client_counter(" in plugin and "counter.record(params.query" in plugin
     assert plugin.index("counter.record(") < plugin.index("cache.lookup(params)")
     assert "falling back to standard" not in webapp
+
+
+def test_pool_is_built_with_a_short_wait_that_fails_open(monkeypatch):
+    """G4 (TIN-8889): psycopg_pool waits 30 seconds by default; the pool here
+    waits XOXD_PG_POOL_TIMEOUT, 0.5 seconds unless set."""
+    import types
+
+    seen: dict[str, object] = {}
+
+    def pool(*a, **kw):
+        seen.update(kw)
+        return FakeDB()
+
+    fake_psycopg_pool = types.ModuleType("psycopg_pool")
+    fake_psycopg_pool.ConnectionPool = pool
+    monkeypatch.setitem(sys.modules, "psycopg_pool", fake_psycopg_pool)
+    monkeypatch.setenv("SEARXNG_PG_CACHE_URL", "postgresql://cache.test/searxng")
+    monkeypatch.delenv("XOXD_PG_POOL_TIMEOUT", raising=False)
+    runtime_mod.reset()
+    try:
+        assert isinstance(runtime_mod.pool(), FakeDB)
+        assert seen["timeout"] == 0.5 and seen["max_size"] == 5
+    finally:
+        runtime_mod.reset()
+
+
+def test_plugin_hands_embed_tried_from_lookup_to_store():
+    plugin = (ROOT / "third_party/searxng/searx/plugins/pg_cache.py").read_text()
+    assert "search._xoxd_embed_tried = found.embed_tried" in plugin
+    assert 'embed_tried=getattr(search, "_xoxd_embed_tried", False)' in plugin

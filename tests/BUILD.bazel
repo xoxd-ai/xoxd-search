@@ -85,10 +85,35 @@ pytest_test(
     ],
 )
 
+pytest_test(
+    name = "image_test",
+    size = "small",
+    src = "test_image.py",
+    data = [
+        "//image:BUILD.bazel",
+        "//third_party:searxng/container/entrypoint.sh",
+    ],
+)
+
+pytest_test(
+    name = "brand_test",
+    size = "small",
+    src = "test_brand.py",
+    data = [
+        "//third_party:searxng/searx/settings.yml",
+        "//third_party:searxng/searx/templates/simple/base.html",
+        "//third_party:searxng/searx/webapp.py",
+        "//xoxd_search:files",
+    ],
+    deps = ["//xoxd_search"],
+)
+
 test_suite(
     name = "all",
     tests = [
+        ":brand_test",
         ":cache_test",
+        ":image_test",
         ":settings_test",
         ":smoke_test",
         ":suggest_test",
