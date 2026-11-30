@@ -14,6 +14,15 @@ import typing as t
 EMBED_MODEL = "bge-m3-q8_0"
 EMBED_DIMENSIONS = 1024
 
+# The typeahead's own, smaller space (migration 0003). The candidate is
+# multilingual-e5-small: 384 dimensions, unit-length vectors. Off until
+# XOXD_SUGGEST_EMBED_URL is set.
+SUGGEST_EMBED_MODEL = "multilingual-e5-small"
+SUGGEST_EMBED_DIMENSIONS = 384
+# E5 models embed text with a task prefix. Query to query matching uses
+# "query: " on both sides.
+SUGGEST_EMBED_PREFIX = "query: "
+
 
 def _float(env: t.Mapping[str, str], key: str, default: float) -> float:
     raw = env.get(key, "").strip()
@@ -77,6 +86,19 @@ class Config:
     # How long Valkey keeps the distinct askers of a query.
     suggest_client_ttl: int = 30 * 86400
 
+    # Typeahead embedder: a second gateway route for the neighbour source only.
+    # Unset, the neighbours use the bge-m3 space above. It shares the caller
+    # key, the CA file and the TLS name of the main embedder.
+    suggest_embed_url: str = ""
+    suggest_embed_model: str = SUGGEST_EMBED_MODEL
+    suggest_embed_dimensions: int = SUGGEST_EMBED_DIMENSIONS
+    suggest_embed_prefix: str = SUGGEST_EMBED_PREFIX
+    suggest_embed_timeout: float = 0.3
+    # Cosine distance under which a cached query is a neighbour in the small
+    # space. E5 similarities sit in a narrow high band, so this is tighter than
+    # suggest_neighbour_threshold. Not measured on live queries yet.
+    suggest_embed_threshold: float = 0.1
+
     # Two-phase HTML search with SSE progress. Off: slow engines would answer
     # into a closed result container and be lost (see searx/stream.py).
     two_phase_html: bool = False
@@ -84,6 +106,20 @@ class Config:
     @property
     def embedding_enabled(self) -> bool:
         return bool(self.embed_url)
+
+    @property
+    def suggest_embedding_enabled(self) -> bool:
+        return bool(self.suggest_embed_url)
+
+    def suggest_embed_config(self) -> "Config":
+        """This config as the typeahead embedder's client reads it."""
+        return dataclasses.replace(
+            self,
+            embed_url=self.suggest_embed_url,
+            embed_model=self.suggest_embed_model,
+            embed_dimensions=self.suggest_embed_dimensions,
+            embed_timeout=self.suggest_embed_timeout,
+        )
 
     @classmethod
     def from_env(cls, env: t.Mapping[str, str] | None = None) -> "Config":
@@ -115,6 +151,14 @@ class Config:
             suggest_upstream_timeout=_float(env, "XOXD_SUGGEST_UPSTREAM_TIMEOUT", cls.suggest_upstream_timeout),
             suggest_rate_per_minute=_int(env, "XOXD_SUGGEST_RATE_PER_MINUTE", cls.suggest_rate_per_minute),
             suggest_client_ttl=_int(env, "XOXD_SUGGEST_CLIENT_TTL", cls.suggest_client_ttl),
+            suggest_embed_url=env.get("XOXD_SUGGEST_EMBED_URL", "").strip(),
+            suggest_embed_model=env.get("XOXD_SUGGEST_EMBED_MODEL", "").strip() or SUGGEST_EMBED_MODEL,
+            suggest_embed_dimensions=_int(env, "XOXD_SUGGEST_EMBED_DIMENSIONS", SUGGEST_EMBED_DIMENSIONS),
+            # Not stripped: the prefix ends in a space. Set it empty for a
+            # gateway row that adds the prefix itself.
+            suggest_embed_prefix=env.get("XOXD_SUGGEST_EMBED_PREFIX", SUGGEST_EMBED_PREFIX),
+            suggest_embed_timeout=_float(env, "XOXD_SUGGEST_EMBED_TIMEOUT", cls.suggest_embed_timeout),
+            suggest_embed_threshold=_float(env, "XOXD_SUGGEST_EMBED_THRESHOLD", cls.suggest_embed_threshold),
             two_phase_html=_bool(env, "XOXD_TWO_PHASE_HTML", cls.two_phase_html),
         )
         cfg.validate()
@@ -125,6 +169,19 @@ class Config:
             raise ValueError(
                 f"the cache column is halfvec({EMBED_DIMENSIONS}); XOXD_EMBED_DIMENSIONS={self.embed_dimensions}"
             )
+        if self.suggest_embed_dimensions != SUGGEST_EMBED_DIMENSIONS:
+            raise ValueError(
+                f"the typeahead column is halfvec({SUGGEST_EMBED_DIMENSIONS}); "
+                f"XOXD_SUGGEST_EMBED_DIMENSIONS={self.suggest_embed_dimensions}"
+            )
+        if self.suggest_embed_url and not self.suggest_embed_url.startswith(("https://", "http://")):
+            raise ValueError("XOXD_SUGGEST_EMBED_URL must be an http or https URL")
+        if self.suggest_embed_url and self.suggest_embed_model == self.embed_model:
+            raise ValueError("XOXD_SUGGEST_EMBED_MODEL must differ from XOXD_EMBED_MODEL: the two spaces never mix")
+        if not 0.0 < self.suggest_embed_threshold < 1.0:
+            raise ValueError("XOXD_SUGGEST_EMBED_THRESHOLD must be a cosine distance between 0 and 1")
+        if self.suggest_embed_timeout <= 0:
+            raise ValueError("XOXD_SUGGEST_EMBED_TIMEOUT must be positive")
         if not 0.0 < self.semantic_threshold < 1.0:
             raise ValueError("SEARXNG_PG_SEMANTIC_THRESHOLD must be a cosine distance between 0 and 1")
         if not 0.0 < self.suggest_neighbour_threshold < 1.0:

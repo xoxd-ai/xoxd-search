@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Typeahead from cached queries, their bge-m3 neighbours and SearXNG autocomplete.
+"""Typeahead from cached queries, their vector neighbours and SearXNG autocomplete.
 
 ``GET /suggest?q=`` answers from three sources, in this order:
 
 1. cached queries that start with the typed text, most hit first;
 2. SearXNG's own autocomplete backend (only when the caller asks for it, as
    ``/autocompleter`` does; ``/suggest`` stays local and fast);
-3. cached queries whose bge-m3 vector is near the typed text.
+3. cached queries whose vector is near the typed text.
+
+The neighbours come from one of two spaces. With ``XOXD_SUGGEST_EMBED_URL``
+set they come from the typeahead's own small space (``suggest_embedding``,
+384 dimensions, migration 0003). Unset, they come from the result cache's
+bge-m3 space, as before. The two are never mixed in one answer.
 
 A cached query is offered only after ``suggest_min_hits`` different clients
 searched that exact text (``xoxd_search.clients``). One client repeating a
@@ -47,6 +52,19 @@ NEIGHBOUR_SQL = """SELECT query, distance FROM (
       AND embed_model = %(model)s
       AND safesearch >= %(safesearch)s
     ORDER BY query_embedding <=> %(vec)s::halfvec
+    LIMIT 32
+) AS near
+WHERE distance < %(threshold)s
+ORDER BY distance"""
+
+# The same query over the typeahead's own column and model (migration 0003).
+SUGGEST_NEIGHBOUR_SQL = """SELECT query, distance FROM (
+    SELECT query, hit_count, suggest_embedding <=> %(vec)s::halfvec AS distance
+    FROM searxng_cache
+    WHERE suggest_embedding IS NOT NULL
+      AND suggest_embed_model = %(model)s
+      AND safesearch >= %(safesearch)s
+    ORDER BY suggest_embedding <=> %(vec)s::halfvec
     LIMIT 32
 ) AS near
 WHERE distance < %(threshold)s
@@ -96,11 +114,14 @@ class Suggester:
         valkey: t.Any = None,
         embedder: EmbedClient | None = None,
         clients: ClientCounter | None = None,
+        suggest_embedder: EmbedClient | None = None,
     ):
         self.cfg = cfg
         self.pool = pool
         self.valkey = valkey
         self.embedder = embedder
+        # The typeahead's own small space. None: neighbours use ``embedder``.
+        self.suggest_embedder = suggest_embedder
         if clients is None and valkey is not None:
             clients = ClientCounter(valkey, cfg.suggest_client_ttl)
         self.clients = clients
@@ -134,22 +155,29 @@ class Suggester:
         if (
             self.pool is None
             or self.clients is None
-            or self.embedder is None
             or not self.cfg.suggest_neighbours
             or len(text) < self.cfg.suggest_neighbour_min_chars
         ):
             return []
-        vec = self.embedder.embed(text)
+        if self.suggest_embedder is not None:
+            embedder, sql = self.suggest_embedder, SUGGEST_NEIGHBOUR_SQL
+            model, threshold = self.cfg.suggest_embed_model, self.cfg.suggest_embed_threshold
+        elif self.embedder is not None:
+            embedder, sql = self.embedder, NEIGHBOUR_SQL
+            model, threshold = self.cfg.embed_model, self.cfg.suggest_neighbour_threshold
+        else:
+            return []
+        vec = embedder.embed(text)
         if vec is None:
             return []
         with self.pool.connection() as conn:
             rows = conn.execute(
-                NEIGHBOUR_SQL,
+                sql,
                 {
                     "vec": vector_literal(vec),
-                    "model": self.cfg.embed_model,
+                    "model": model,
                     "safesearch": safesearch,
-                    "threshold": self.cfg.suggest_neighbour_threshold,
+                    "threshold": threshold,
                 },
             ).fetchall()
         return self._asked_enough(r[0] for r in rows)
@@ -207,7 +235,10 @@ class Suggester:
         # One deadline for every source together, not one wait per source in
         # turn. A source still running at the deadline answers nothing; its
         # thread finishes in the pool and its result is dropped.
-        deadline = max(self.cfg.suggest_upstream_timeout, self.cfg.embed_timeout) + 0.2
+        embed_timeout = (
+            self.cfg.suggest_embed_timeout if self.suggest_embedder is not None else self.cfg.embed_timeout
+        )
+        deadline = max(self.cfg.suggest_upstream_timeout, embed_timeout) + 0.2
         concurrent.futures.wait(futures.values(), timeout=deadline)
         got: dict[str, list[str]] = {}
         late = False

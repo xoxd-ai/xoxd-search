@@ -98,6 +98,71 @@ def test_neighbours_come_last_and_only_from_four_characters():
     assert [r[1]["input"] for r in gw.requests] == [["async rust"]]
 
 
+SMALL_URL = "https://models-switch.models.svc:8443/v1/embeddings?space=suggest"
+
+
+def seed_small(db, query, hits, svec, vec=None):
+    """Cache ``query`` with a vector in the typeahead's small space."""
+    seed(db, query, hits, vec=vec)
+    row = db.rows[cache.SearchParams(query, "general", "en", 1, 0).key]
+    row["svec"], row["smodel"] = svec, "multilingual-e5-small"
+
+
+def make_small(db, small_table, big_table=None, **kw):
+    cfg = Config(embed_url=URL if big_table is not None else "", suggest_embed_url=SMALL_URL, **kw)
+    big = EmbedClient(cfg, transport=FakeGateway(big_table)) if big_table is not None else None
+    small = EmbedClient(
+        cfg.suggest_embed_config(), transport=FakeGateway(small_table), prefix=cfg.suggest_embed_prefix
+    )
+    return suggest.Suggester(cfg, pool=db, valkey=askers(db), embedder=big, suggest_embedder=small)
+
+
+def test_small_space_answers_the_neighbours_when_it_is_set():
+    db = FakeDB()
+    # Near in the small space, far in bge-m3: only the small space may offer it.
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384), vec=axis(9))
+    # Near in bge-m3 with no small vector: the small space never offers it.
+    seed(db, "async book", 3, vec=axis(1))
+    small = {"query: async rust": axis(1, dims=384, tilt=0.3, j=2)}
+    big = {"async rust": axis(1, tilt=0.3, j=2)}
+    s = make_small(db, small, big)
+    assert s.suggest("async rust", "en") == ["tokio runtime"]
+    sent = s.suggest_embedder._transport.requests
+    assert [(r[0], r[1]) for r in sent] == [
+        (SMALL_URL, {"model": "multilingual-e5-small", "input": ["query: async rust"]})
+    ]
+    assert s.embedder._transport.requests == []  # bge-m3 is not asked per keystroke
+    assert suggest.SUGGEST_NEIGHBOUR_SQL in db.statements and suggest.NEIGHBOUR_SQL not in db.statements
+
+
+def test_small_space_has_its_own_threshold_and_model_filter():
+    db = FakeDB()
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384))
+    seed_small(db, "old space row", 3, svec=axis(1, dims=384))
+    db.rows[cache.SearchParams("old space row", "general", "en", 1, 0).key]["smodel"] = "some-other-model"
+    table = {"query: async rust": axis(1, dims=384, tilt=0.6, j=2)}  # cosine distance 0.14
+    assert make_small(db, table).suggest("async rust", "en") == []  # default 0.1
+    db.vk.data.clear()
+    assert make_small(db, table, suggest_embed_threshold=0.2).suggest("async rust", "en") == ["tokio runtime"]
+
+
+def test_small_space_refuses_a_vector_of_the_wrong_size():
+    db = FakeDB()
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384))
+    assert make_small(db, {"query: async rust": axis(1)}).suggest("async rust", "en") == []
+
+
+def test_without_the_small_url_the_neighbours_use_bge_m3_as_before():
+    cfg = Config.from_env({"XOXD_EMBED_URL": URL})
+    assert not cfg.suggest_embedding_enabled
+    db = FakeDB()
+    seed(db, "tokio runtime", 3, vec=axis(1))
+    s = make(db, table={"async rust": axis(1, tilt=0.3, j=2)})
+    assert s.suggest_embedder is None
+    assert s.suggest("async rust", "en") == ["tokio runtime"]
+    assert suggest.NEIGHBOUR_SQL in db.statements and suggest.SUGGEST_NEIGHBOUR_SQL not in db.statements
+
+
 def test_upstream_is_merged_between_prefix_and_neighbours():
     db = FakeDB()
     seed(db, "rust async", 3, vec=axis(1))
