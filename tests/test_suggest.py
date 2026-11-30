@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -357,3 +358,53 @@ def test_counts_without_a_pipeline_or_with_a_broken_one():
 
     assert clients.ClientCounter(BrokenPipe()).counts(["a", "b"]) == [0, 0]
     assert clients.ClientCounter(None).counts(["a"]) == [0]
+
+
+# --- the small embedder down or slow: lexical suggestions only -------------------
+
+
+def test_small_embedder_down_leaves_prefix_matches_and_no_error():
+    db = FakeDB()
+    seed_small(db, "rust async", 3, svec=axis(1, dims=384))
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384))
+    s = make_small(db, {}, big_table={})
+    s.suggest_embedder._transport.fail = True
+    for text in ("rust", "rust a", "rust as", "rust asy"):
+        assert s.suggest(text, "en") == ["rust async"]
+    # Three failures pause the client, so the fourth keystroke sends nothing.
+    assert len(s.suggest_embedder._transport.requests) == 3
+    assert s.suggest_embedder.paused
+    assert s.embedder._transport.requests == []  # never a fallback to bge-m3
+    # A list without its neighbours is not kept, so it is not served after recovery.
+    assert not any(k.startswith("xoxd:suggest:v1:") for k in db.vk.data)
+
+
+class SlowGateway(FakeGateway):
+    """A gateway that answers, but only after ``seconds``, past any deadline."""
+
+    def __init__(self, table, seconds):
+        super().__init__(table)
+        self.seconds = seconds
+
+    def __call__(self, url, body, headers, timeout):
+        time.sleep(self.seconds)
+        return super().__call__(url, body, headers, timeout)
+
+
+def test_slow_small_embedder_is_bounded_and_never_starves_the_prefix_source():
+    db = FakeDB()
+    seed_small(db, "rust async", 3, svec=axis(1, dims=384))
+    s = make_small(db, {}, suggest_embed_timeout=0.1)
+    s.suggest_embedder._transport = SlowGateway({"query: rust": axis(1, dims=384)}, seconds=0.8)
+    # More hung embed calls than the neighbour pool has workers.
+    for _ in range(10):
+        started = time.monotonic()
+        assert s.suggest("rust", "en") == ["rust async"]
+        # The neighbours wait at most the embed deadline plus the SQL margin.
+        assert time.monotonic() - started < 0.1 + suggest.NEIGHBOUR_SQL_MARGIN + 0.25
+    assert not any(k.startswith("xoxd:suggest:v1:") for k in db.vk.data)
+    # Let the hung calls finish before the next test: all four workers must
+    # be free at once to pass the barrier.
+    gate = threading.Barrier(4, timeout=30)
+    for fut in [suggest._NEIGHBOUR_POOL.submit(gate.wait) for _ in range(4)]:
+        fut.result(timeout=30)

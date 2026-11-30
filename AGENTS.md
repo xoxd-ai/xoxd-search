@@ -117,6 +117,14 @@ repository or on sting. The typeahead uses the small space only when
 - An answer inside `XOXD_SUGGEST_EMBED_TIMEOUT`. Three failures in a row pause
   the client for 60 seconds, and the typeahead then offers prefix matches only.
 
+When the small embedder is down, paused or slow, the typeahead answers with
+its lexical sources, the prefix matches and the autocomplete backend, and
+shows no error. It never falls back to bge-m3. The neighbour source waits at
+most `XOXD_SUGGEST_EMBED_TIMEOUT` plus 0.2 seconds for its SQL
+(`NEIGHBOUR_SQL_MARGIN`). It runs in a pool of its own, so hung embed calls
+never hold the lexical workers. A list without its neighbours is not kept in
+Valkey. `//tests:suggest_test` covers a failed and a slow embedder.
+
 E5 models expect a task prefix. The client sends `query: ` before the text on
 both sides, the typed text and the stored query, which is the E5 form for
 matching like with like. The gateway must embed the input as sent.

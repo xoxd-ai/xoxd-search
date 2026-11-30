@@ -166,8 +166,8 @@ The choices:
 | D. Double opt-in on top of A, B or C | A confirmation message with a link | Meets it | Adds proof of consent. It does not repair a pre-ticked box |
 | E. Free use as consent | No form. Use of the free tier is treated as consent | No address to mail | Does not meet them |
 
-Choice A is the literal reading of "dfaeult consent_". Choice C gives the
-same low-effort path, one field and one button, without a pre-ticked box.
+Choice A is the literal reading of "dfaeult consent_". The table states each
+choice and what each rule says of it. This note does not rank them.
 
 Open choices:
 
