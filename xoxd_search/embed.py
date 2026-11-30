@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import logging
+import ipaddress
 import math
 import http.client
+import socket
 import ssl
 import threading
 import time
@@ -40,7 +42,126 @@ class EmbedError(RuntimeError):
     pass
 
 
-class _NamedTLSConnection(http.client.HTTPSConnection):
+class _Watchdog:
+    """Shuts down the call's socket when the deadline passes.
+
+    A per-operation socket timeout bounds each wait, but the status line, the
+    headers and each chunk-size line are read through many waits. A gateway
+    that sends one byte inside every timeout would hold the call open far past
+    its deadline. The timer thread shuts the socket down at the deadline, which
+    wakes the blocked read at once. ``stop`` cancels it and reports whether it
+    fired; a socket it shut down is never kept for reuse."""
+
+    def __init__(self, seconds: float):
+        self._lock = threading.Lock()
+        self._sock: socket.socket | None = None
+        self._stopped = False
+        self.fired = False
+        self._timer = threading.Timer(max(seconds, 0.0), self._fire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def watch(self, sock: socket.socket | None) -> None:
+        with self._lock:
+            self._sock = sock
+            fired = self.fired
+        if fired:
+            self._shut(sock)
+
+    def _fire(self) -> None:
+        with self._lock:
+            if self._stopped:
+                return
+            self.fired = True
+            sock = self._sock
+        self._shut(sock)
+
+    @staticmethod
+    def _shut(sock: socket.socket | None) -> None:
+        if sock is None:
+            return
+        try:
+            # The base method shuts the descriptor down. SSLSocket.shutdown
+            # would also unset the TLS object under the reading thread.
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def stop(self) -> bool:
+        with self._lock:
+            self._stopped = True
+            fired = self.fired
+        self._timer.cancel()
+        return fired
+
+
+def _resolve(host: str, port: int, deadline: "_Deadline") -> list[tuple]:
+    """getaddrinfo under the deadline.
+
+    getaddrinfo takes no timeout, so it runs on a daemon thread and the call
+    waits only what is left of the deadline. A lookup that outlives the call
+    finishes on its own thread, bounded by the resolver's own timeout and
+    attempts. An address literal skips the thread."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    box: dict[str, t.Any] = {}
+
+    def run() -> None:
+        try:
+            box["ok"] = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+        except BaseException as exc:  # handed to the caller below
+            box["err"] = exc
+
+    th = threading.Thread(target=run, name="embed-dns", daemon=True)
+    th.start()
+    th.join(deadline.left())
+    if th.is_alive():
+        raise TimeoutError("embed deadline passed during DNS")
+    if "err" in box:
+        raise box["err"]
+    return box["ok"]
+
+
+class _DeadlineConnection(http.client.HTTPConnection):
+    """HTTP whose connect resolves and dials under the call's deadline and
+    hands each new socket to the call's watchdog."""
+
+    deadline: "_Deadline | None" = None
+    watchdog: _Watchdog | None = None
+
+    def __init__(self, *args: t.Any, **kwargs: t.Any):
+        super().__init__(*args, **kwargs)
+        # HTTPConnection.__init__ sets this on the instance, so it is set
+        # again here rather than overridden as a method.
+        self._create_connection = self._dial
+
+    def _dial(self, address, timeout=None, source_address=None):
+        host, port = address
+        deadline = self.deadline
+        if deadline is None:
+            return socket.create_connection(address, timeout, source_address)
+        err: OSError | None = None
+        for family, kind, proto, _, addr in _resolve(host, port, deadline):
+            sock = socket.socket(family, kind, proto)
+            try:
+                if self.watchdog is not None:
+                    self.watchdog.watch(sock)
+                sock.settimeout(deadline.left())
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(addr)
+                return sock
+            except OSError as exc:
+                err = exc
+                sock.close()
+        raise err or OSError(f"no address for {host}")
+
+
+class _NamedTLSConnection(_DeadlineConnection, http.client.HTTPSConnection):
     """HTTPS to one address, verified against another name.
 
     The switch's in-cluster listener is reached at its Service address and
@@ -53,7 +174,17 @@ class _NamedTLSConnection(http.client.HTTPSConnection):
 
     def connect(self) -> None:
         http.client.HTTPConnection.connect(self)
-        self.sock = self._context.wrap_socket(self.sock, server_hostname=self._server_name or self.host)
+        # The handshake runs after the TLS socket is watched, so a trickled
+        # handshake is cut at the deadline too.
+        tls = self._context.wrap_socket(
+            self.sock, server_hostname=self._server_name or self.host, do_handshake_on_connect=False
+        )
+        self.sock = tls
+        if self.watchdog is not None:
+            self.watchdog.watch(tls)
+        if self.deadline is not None:
+            tls.settimeout(self.deadline.left())
+        tls.do_handshake()
 
 
 class _Deadline:
@@ -92,7 +223,7 @@ def _https_transport(ca_file: str, server_name: str) -> Transport:
     context = ssl.create_default_context(cafile=ca_file or None)
     local = threading.local()
 
-    def _connection(parts: urllib.parse.SplitResult) -> tuple[http.client.HTTPConnection, bool]:
+    def _connection(parts: urllib.parse.SplitResult) -> tuple[_DeadlineConnection, bool]:
         key = (parts.scheme, parts.hostname, parts.port)
         conn = getattr(local, "conns", {}).get(key)
         if conn is not None:
@@ -100,7 +231,7 @@ def _https_transport(ca_file: str, server_name: str) -> Transport:
         if parts.scheme == "https":
             conn = _NamedTLSConnection(parts.hostname or "", parts.port, server_name, context=context)
         else:
-            conn = http.client.HTTPConnection(parts.hostname or "", parts.port)
+            conn = _DeadlineConnection(parts.hostname or "", parts.port)
         if not hasattr(local, "conns"):
             local.conns = {}
         local.conns[key] = conn
@@ -112,8 +243,16 @@ def _https_transport(ca_file: str, server_name: str) -> Transport:
             conn.close()
 
     def _exchange(
-        conn: http.client.HTTPConnection, path: str, body: bytes, headers: dict[str, str], deadline: _Deadline
+        conn: _DeadlineConnection,
+        path: str,
+        body: bytes,
+        headers: dict[str, str],
+        deadline: _Deadline,
+        watchdog: _Watchdog,
     ) -> tuple[http.client.HTTPResponse, bytes]:
+        conn.deadline = deadline
+        conn.watchdog = watchdog
+        watchdog.watch(conn.sock)
         deadline.arm(conn)
         if conn.sock is None:
             conn.connect()
@@ -132,6 +271,7 @@ def _https_transport(ca_file: str, server_name: str) -> Transport:
 
     def send(url: str, body: bytes, headers: dict[str, str], timeout: float) -> bytes:
         deadline = _Deadline(timeout)
+        watchdog = _Watchdog(timeout)
         parts = urllib.parse.urlsplit(url)
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
         headers = dict(headers)
@@ -140,17 +280,24 @@ def _https_transport(ca_file: str, server_name: str) -> Transport:
         conn, reused = _connection(parts)
         try:
             try:
-                resp, data = _exchange(conn, path, body, headers, deadline)
+                resp, data = _exchange(conn, path, body, headers, deadline, watchdog)
             except _STALE:
-                if not reused:
+                if not reused or watchdog.fired:
                     raise
                 _drop(parts)
                 conn, _ = _connection(parts)
-                resp, data = _exchange(conn, path, body, headers, deadline)
-        except BaseException:
+                resp, data = _exchange(conn, path, body, headers, deadline, watchdog)
+        except BaseException as exc:
+            fired = watchdog.stop()
             _drop(parts)
+            if fired and not isinstance(exc, TimeoutError):
+                raise TimeoutError("embed deadline passed") from exc
             raise
-        if resp.status != 200 or resp.will_close:
+        finally:
+            conn.deadline = None
+            conn.watchdog = None
+        if watchdog.stop() or resp.status != 200 or resp.will_close:
+            # A socket the watchdog shut down is never reused.
             _drop(parts)
         if resp.status != 200:
             raise EmbedError(f"gateway answered {resp.status}")

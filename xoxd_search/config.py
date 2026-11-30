@@ -54,7 +54,8 @@ class Config:
     embed_ca_file: str = ""
     # The name the switch's certificate carries; the URL dials the Service.
     embed_tls_server_name: str = "models.xoxd.ai"
-    # One deadline for the whole embed call: connect, TLS, send and read.
+    # One deadline for the whole embed call: DNS, connect, TLS, send and read.
+    # A watchdog shuts the socket down at the deadline (embed._Watchdog).
     embed_timeout: float = 0.8
 
     # Cosine distance (1 - cosine similarity) under which a cached query

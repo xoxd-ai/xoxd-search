@@ -510,6 +510,101 @@ def test_a_trickling_gateway_cannot_stretch_the_embed_past_its_deadline():
         gw.close()
 
 
+class _RawGateway:
+    """A local socket server that reads one request and then trickles a raw
+    reply one byte at a time, each byte well inside the socket timeout."""
+
+    def __init__(self, head: bytes, tail: bytes = b"", gap: float = 0.05):
+        import socket
+        import threading
+
+        self.lsock = socket.socket()
+        self.lsock.bind(("127.0.0.1", 0))
+        self.lsock.listen(4)
+        self.url = f"http://127.0.0.1:{self.lsock.getsockname()[1]}/v1/embeddings"
+
+        def serve():
+            try:
+                conn, _ = self.lsock.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    conn.recv(65536)
+                    conn.sendall(head)
+                    for i in range(len(tail)):
+                        conn.sendall(tail[i : i + 1])
+                        time.sleep(gap)
+                except OSError:
+                    pass
+
+        threading.Thread(target=serve, daemon=True).start()
+
+    def close(self):
+        self.lsock.close()
+
+
+def test_a_trickled_status_line_and_headers_cannot_stretch_the_embed():
+    # About 120 header bytes at one every 50 milliseconds is about 6 seconds.
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Pad: " + b"p" * 60 + b"\r\nContent-Length: 2\r\n\r\n{}"
+    gw = _RawGateway(b"", head)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.4))
+        started = time.monotonic()
+        assert emb.embed("slow") is None
+        assert time.monotonic() - started < 1.0
+        assert emb._failures == 1
+    finally:
+        gw.close()
+
+
+def test_a_trickled_chunk_size_line_cannot_stretch_the_embed():
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+    # A chunk-size line with a 120 byte extension, sent one byte at a time.
+    tail = b"10;" + b"x" * 120 + b"\r\n"
+    gw = _RawGateway(head, tail)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.4))
+        started = time.monotonic()
+        assert emb.embed("slow") is None
+        assert time.monotonic() - started < 1.0
+        assert emb._failures == 1
+    finally:
+        gw.close()
+
+
+def test_the_watchdog_leaves_a_finished_call_on_its_kept_connection():
+    vec = axis(10)
+    gw = _Gateway(vec)
+    try:
+        emb = EmbedClient(Config(embed_url=gw.url, embed_timeout=0.3))
+        assert emb.embed("a") == pytest.approx(vec)
+        time.sleep(0.4)  # past the first call's deadline: its timer was canceled
+        assert emb.embed("b") == pytest.approx(vec)
+        assert gw.connections == 1
+    finally:
+        gw.close()
+
+
+def test_dns_runs_under_the_deadline(monkeypatch):
+    import socket
+
+    from xoxd_search import embed as embed_mod
+
+    real = socket.getaddrinfo
+
+    def slow(host, *args, **kwargs):
+        if host == "slow.invalid":
+            time.sleep(2.0)
+        return real(host, *args, **kwargs)
+
+    monkeypatch.setattr(embed_mod.socket, "getaddrinfo", slow)
+    emb = EmbedClient(Config(embed_url="http://slow.invalid:9/v1/embeddings", embed_timeout=0.3))
+    started = time.monotonic()
+    assert emb.embed("q") is None
+    assert time.monotonic() - started < 1.0
+
+
 def test_key_read_counts_against_the_deadline(tmp_path):
     now = [0.0]
     token = tmp_path / "token"
