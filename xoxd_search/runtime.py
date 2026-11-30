@@ -17,7 +17,10 @@ from .suggest import Suggester
 
 log = logging.getLogger("xoxd_search.runtime")
 
-_LOCK = threading.Lock()
+# Re-entrant so that a builder which reaches another builder under the lock
+# cannot deadlock the process. Builders still read config() before they take
+# it; the RLock is the second line, not the first. TIN-8889.
+_LOCK = threading.RLock()
 _STATE: dict[str, t.Any] = {}
 
 
@@ -71,16 +74,14 @@ def embedder() -> EmbedClient | None:
 
 
 def result_cache() -> ResultCache | None:
+    cfg = config()
     p = pool()
     if p is None:
         return None
-    with _LOCK:
-        if "cache" not in _STATE:
-            _STATE["cache"] = None
     e = embedder()
     with _LOCK:
-        if _STATE["cache"] is None:
-            _STATE["cache"] = ResultCache(p, e, config())
+        if _STATE.get("cache") is None:
+            _STATE["cache"] = ResultCache(p, e, cfg)
         return _STATE["cache"]
 
 
