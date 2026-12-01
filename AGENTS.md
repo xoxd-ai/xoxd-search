@@ -23,7 +23,7 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 | `third_party/searxng.upstream.sha256` | The sha256 of every pristine upstream file |
 | `third_party/xoxd_theme/` | xoxd-theme `4161de6`: tokens, faces and fonts, byte for byte |
 | `xoxd_search/` | Result cache, embedding client, typeahead and migrations. It imports nothing from `searx` |
-| `theme/` | The SearXNG mapping onto the xoxd tokens and the typeahead script |
+| `theme/` | The SearXNG mapping onto the xoxd tokens, the typeahead script and the busy sign script |
 | `image/` | The rules_oci image |
 | `tests/` | pytest, one Bazel `py_test` per file, and `//tests:smoke_test` |
 | `.github/lanes.json` | The GF ActionPlan/v5 rows. There is no GitHub Actions workflow |
@@ -89,7 +89,20 @@ connection to the switch and sends `Host: models.xoxd.ai`
 
 `xoxd_search/brand.py` holds DRAFT display name, motto and about text for
 Jess's edit (TIN-8889 `a265257f`). Nothing renders them until a change wires
-them in after her edit.
+them in after her edit. The page does render the three DRAFT placeholder lines
+in `PAGE_STRINGS` (TIN-8889 `e280c60f`): the storage note on About, the line
+above the results that names engines that did not answer, and the busy line.
+None of them states what the service keeps.
+
+## Search page
+
+- The busy sign is `theme/xoxd-busy.js` and the `.xoxd-busy` rules. It only
+  decorates the submit: one page comes back, after the last engine. It makes
+  no request, never cancels the submit and shows no spinner under
+  `prefers-reduced-motion`. Without scripts the form is a plain submit.
+- The About pages in `searx/infopage/*/about.md` are overlay files. The
+  upstream promises of no stored search data and no third-party sharing are
+  removed in every shipped locale. `//tests:brand_test` holds them out.
 
 ## Cache schema rollout and rollback
 

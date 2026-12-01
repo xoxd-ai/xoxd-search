@@ -224,3 +224,182 @@
 	border-color: var(--color-categories-item-border-selected);
 	color: var(--color-categories-item-selected-font);
 }
+
+/* The pills are submit buttons inside the search form. */
+button.category-pill {
+	background: transparent;
+	cursor: pointer;
+	line-height: inherit;
+}
+
+/* --- focus ------------------------------------------------------------------
+ * Upstream's ID rules remove the outline on the box and its two buttons. */
+:root[data-theme='xoxd'] #q:focus-visible,
+:root[data-theme='xoxd'] #clear_search:focus-visible,
+:root[data-theme='xoxd'] #send_search:focus-visible {
+	outline: 2px solid var(--color-primary-500);
+	outline-offset: 2px;
+}
+
+/* Skip link: off screen until it takes focus. */
+.xoxd-skip-link {
+	position: absolute;
+	left: 0.5rem;
+	top: -4rem;
+	z-index: 10000;
+	padding: 0.75rem 1rem;
+	background: var(--color-base-background);
+	color: var(--color-url-font);
+	border: var(--default-border-width, 1px) solid var(--color-result-border);
+}
+
+.xoxd-skip-link:focus {
+	top: 0.5rem;
+}
+
+.xoxd-visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* --- busy sign --------------------------------------------------------------
+ * xoxd-busy.js sets .xoxd-busy on the form from submit until the result page
+ * arrives. Without scripts none of this applies. */
+.xoxd-busy-line {
+	margin: 0.5rem 0 0;
+	text-align: center;
+	font-size: 0.85rem;
+	color: var(--color-result-url-font);
+}
+
+/* On the result page the line starts under the box, not mid header. */
+#search_header .xoxd-busy-line {
+	max-width: 44rem;
+	margin: 0.25rem 0 0;
+}
+
+.xoxd-busy-line:empty {
+	display: none;
+}
+
+form.xoxd-busy #send_search {
+	position: relative;
+	pointer-events: none;
+}
+
+form.xoxd-busy #send_search > * {
+	opacity: 0.35;
+}
+
+form.xoxd-busy #send_search::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	width: 1.25rem;
+	height: 1.25rem;
+	margin: auto;
+	border: 2px solid currentColor;
+	border-top-color: transparent;
+	border-radius: 50%;
+	animation: xoxd-busy-spin 0.9s linear infinite;
+}
+
+@keyframes xoxd-busy-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* Reduced motion: no spinner. The dimmed button and the line carry the sign. */
+@media (prefers-reduced-motion: reduce) {
+	form.xoxd-busy #send_search::after {
+		content: none;
+		animation: none;
+	}
+}
+
+/* --- result page -------------------------------------------------------------
+ * The line above the results that names engines that did not answer. */
+.xoxd-engines-notice {
+	flex: 1 0 100%;
+	margin: 0 0 1rem;
+	padding: 0.5rem 0.75rem;
+	border: var(--default-border-width, 1px) solid var(--color-result-border);
+	font-size: 0.85rem;
+	color: var(--color-base-font);
+}
+
+/* A title or snippet takes its direction from its own first strong letter, as
+ * dir="auto" would: Arabic text starts at the right in a left to right page. */
+:root[data-theme='xoxd'] .result h3,
+:root[data-theme='xoxd'] .result .content {
+	unicode-bidi: plaintext;
+	text-align: start;
+}
+
+.xoxd-storage-note {
+	margin: 1rem 0;
+	padding: 0.5rem 0.75rem;
+	border: var(--default-border-width, 1px) solid var(--color-result-border);
+}
+
+/* Phones: the first result comes before the "Response time" and "Download
+ * results" panels, and small targets reach 44 pixels. */
+@media screen and (max-width: 600px) {
+	/* Upstream lays the page out with "#main_results div#results"; these
+	 * selectors outrank it. The image grid keeps its own layout. */
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) {
+		display: flex;
+		flex-direction: column;
+	}
+
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #sidebar {
+		display: contents;
+	}
+
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #sidebar > * {
+		margin-left: 0.5rem;
+		margin-right: 0.5rem;
+	}
+
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #urls {
+		order: 1;
+	}
+
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #pagination {
+		order: 2;
+	}
+
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #engines_msg,
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #search_url,
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #apis,
+	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #sidebar-end-collapsible {
+		order: 3;
+	}
+
+	:root[data-theme='xoxd'] .result .engines .cache_link {
+		display: inline-block;
+		padding: 0.9rem 0.5rem;
+		margin: -0.9rem -0.5rem;
+	}
+
+	:root[data-theme='xoxd'] #links_on_top a {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	:root[data-theme='xoxd'] .category-pill {
+		min-height: 44px;
+		padding: 0.5rem 0.9rem;
+	}
+}

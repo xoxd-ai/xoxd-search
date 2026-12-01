@@ -113,6 +113,7 @@ from searx.locales import (
 # renaming names from searx imports ...
 from searx.autocomplete import search_autocomplete, backends as autocomplete_backends
 from xoxd_search import runtime as xoxd_runtime
+from xoxd_search.brand import PAGE_STRINGS as XOXD_PAGE_STRINGS
 from xoxd_search.suggest import opensearch_reply as xoxd_opensearch_reply
 from searx import favicons
 
@@ -177,6 +178,9 @@ def _get_locale_rfc5646(locale):
     This function returns a locale without the subtag.
     """
     parts = locale.split('-')
+    if len(parts) == 1:
+        # A bare language is its own tag: "en", not "en-EN".
+        return parts[0].lower()
     return parts[0].lower() + '-' + parts[-1].upper()
 
 
@@ -425,6 +429,8 @@ def render(template_name: str, **kwargs):
     kwargs['searxng_git_url'] = GIT_URL
     kwargs['enable_metrics'] = get_setting('general.enable_metrics')
     kwargs['get_setting'] = get_setting
+    # DRAFT placeholder lines only (xoxd_search/brand.py PAGE_STRINGS).
+    kwargs['xoxd_brand'] = XOXD_PAGE_STRINGS
     kwargs['get_pretty_url'] = get_pretty_url
 
     # values from settings: donation_url

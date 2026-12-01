@@ -2,6 +2,7 @@
 <link rel="preload" href="{{ url_for('static', filename='xoxd/fonts/FiraCodeNerdFontMono-Regular.woff2') }}" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="oklch(8% 0.012 305deg)" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="oklch(97% 0.012 305deg)" media="(prefers-color-scheme: light)">
+<script defer src="{{ url_for('static', filename='xoxd/xoxd-busy.js') }}"></script>
 {% if get_setting('search.autocomplete') %}
 <script defer src="{{ url_for('static', filename='xoxd/xoxd-suggest.js') }}"></script>
 {% endif %}

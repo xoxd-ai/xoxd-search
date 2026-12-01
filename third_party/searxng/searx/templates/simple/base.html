@@ -30,6 +30,7 @@
   {% include "simple/head_extra.html" ignore missing %}
 </head>
 <body class="{{ endpoint }}_endpoint" >
+  {% if endpoint == 'results' %}<a class="xoxd-skip-link" href="#urls">{{ _('Skip to results') }}</a>{% endif %}
   <main id="main_{{  self._TemplateReference__context.name|replace("simple/", "")|replace(".html", "") }}" class="{{body_class}}">
     {% if errors %}
         <div class="dialog-error" role="alert">

@@ -10,6 +10,9 @@
   </li>
 {% endfor %}
 </ul>
+{% if active_pagename == 'about' -%}
+<p class="xoxd-storage-note">{{ xoxd_brand.STORAGE_NOTE }}</p>
+{%- endif %}
 <div class="info-page {{pagename}}">
   {{- active_page.html | safe -}}
 </div>
