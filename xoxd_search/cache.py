@@ -7,6 +7,11 @@ the HNSW cosine index for the nearest cached query with the same categories,
 language, page, safe-search level and embedding model. A neighbour closer than
 ``semantic_threshold`` answers the search. A search that ran its engines stores
 its first 50 results, its vector and a TTL chosen by category.
+
+A general row lives one hour. An exact hit in the last quarter of that hour
+still answers from the row, and one background search runs the engines again
+and stores the row anew (refresh-ahead). A search that includes news lives 300
+seconds and is never refreshed ahead. Jess, TIN-8889 ``b4e1ce74``.
 """
 
 from __future__ import annotations
@@ -24,7 +29,8 @@ from .embed import EmbedClient, vector_literal
 
 log = logging.getLogger("xoxd_search.cache")
 
-# Category TTLs in seconds; a multi-category search takes the longest.
+# Category TTLs in seconds; a multi-category search takes the longest, except
+# that a search which includes news lives no longer than news does.
 CATEGORY_TTLS = {
     "science": 86400,
     "images": 43200,
@@ -33,13 +39,20 @@ CATEGORY_TTLS = {
     "files": 10800,
     "map": 3600,
     "it": 600,
-    "general": 300,
+    "general": 3600,
     "news": 300,
 }
 DEFAULT_TTL = 300
+# Categories whose rows are refreshed ahead of their expiry.
+REFRESH_AHEAD_CATEGORIES = frozenset({"general"})
+# Background refreshes waiting or running per process. Each one asks every
+# engine of its search, so the cap bounds the egress a busy hour adds.
+REFRESH_WORKERS = 1
+REFRESH_BACKLOG = 4
 MAX_STORED_RESULTS = 50
 
-EXACT_SQL = """SELECT results_json, result_count
+EXACT_SQL = """SELECT results_json, result_count,
+       EXTRACT(EPOCH FROM (expires_at - NOW())) AS remaining
 FROM searxng_cache
 WHERE query_hash = %s AND expires_at > NOW()"""
 
@@ -109,7 +122,21 @@ def ttl_for(categories: str) -> int:
     cats = [c.strip() for c in categories.split(",") if c.strip()]
     if not cats:
         return DEFAULT_TTL
+    if "news" in cats:
+        return CATEGORY_TTLS["news"]
     return max(CATEGORY_TTLS.get(c, DEFAULT_TTL) for c in cats)
+
+
+def refresh_due(categories: str, remaining: float | None, share: float) -> bool:
+    """Whether an exact hit on a row with ``remaining`` seconds to live should
+    start a refresh: the search is general only, and the row is in the last
+    ``share`` of its life. ``share`` 0 turns refresh-ahead off."""
+    if share <= 0 or remaining is None:
+        return False
+    cats = {c.strip() for c in categories.split(",") if c.strip()}
+    if not cats or not cats <= REFRESH_AHEAD_CATEGORIES:
+        return False
+    return float(remaining) < ttl_for(categories) * share
 
 
 def serialize_results(ordered: t.Iterable[t.Any], limit: int = MAX_STORED_RESULTS) -> list[dict[str, t.Any]]:
@@ -217,6 +244,9 @@ class Lookup:
     # The embed still running after ``embed_request_budget``; ``store`` takes
     # its vector when it arrives.
     pending: concurrent.futures.Future | None = None
+    # An exact hit near its expiry: the caller answers from it and hands
+    # ``ResultCache.refresh`` a search to run in the background.
+    refresh: bool = False
 
 
 def _is_pool_timeout(exc: BaseException) -> bool:
@@ -242,16 +272,52 @@ class ResultCache:
         self.pool = pool
         self.embedder = embedder
         self.cfg = cfg
+        self._refreshes = Background(REFRESH_WORKERS, REFRESH_BACKLOG, "xoxd-refresh")
+        self._refreshing: set[str] = set()
+        self._refresh_lock = threading.Lock()
         self._embeds = Background(self.EMBED_WORKERS, cfg.background_backlog, "xoxd-embed")
         self._stores = Background(self.STORE_WORKERS, cfg.background_backlog, "xoxd-store")
 
-    def _exact(self, params: SearchParams) -> list[dict[str, t.Any]] | None:
+    def _exact(self, params: SearchParams) -> tuple[list[dict[str, t.Any]], float | None] | None:
+        """The stored results and the seconds the row has left."""
         with self.pool.connection() as conn:
             row = conn.execute(EXACT_SQL, (params.key,)).fetchone()
             if not row:
                 return None
             conn.execute(HIT_SQL, (params.key,))
-            return _decode(row[0])
+            remaining = float(row[2]) if len(row) > 2 and row[2] is not None else None
+            return _decode(row[0]), remaining
+
+    def refresh(self, params: SearchParams, run: t.Callable[[], list[dict[str, t.Any]]]) -> bool:
+        """Run ``run`` in the background and store what it returns under
+        ``params``. ``run`` asks the engines and returns serialized results.
+
+        One refresh per key runs at a time in this process, and at most
+        ``REFRESH_BACKLOG`` wait. A refresh that returns nothing, or fails,
+        leaves the row as it was, so the row then expires on time. The stored
+        row keeps its vector (``STORE_SQL``); no embed call is made."""
+        key = params.key
+        with self._refresh_lock:
+            if key in self._refreshing:
+                return False
+            self._refreshing.add(key)
+
+        def work() -> None:
+            try:
+                results = run()
+                if results:
+                    self._write(params, results, None)
+            except Exception as exc:  # pylint: disable=broad-except
+                log.info("refresh-ahead failed: %s", exc.__class__.__name__)
+            finally:
+                with self._refresh_lock:
+                    self._refreshing.discard(key)
+
+        if self._refreshes.submit(work) is None:
+            with self._refresh_lock:
+                self._refreshing.discard(key)
+            return False
+        return True
 
     def _nearest(self, params: SearchParams, vec: list[float]) -> tuple[t.Any, ...] | None:
         with self.pool.connection() as conn:
@@ -298,7 +364,9 @@ class ResultCache:
             log.warning("PG cache pool busy; search runs uncached")
             return Lookup(None, "miss", embed_tried=True)
         if exact is not None:
-            return Lookup(exact, "exact")
+            results, remaining = exact
+            due = refresh_due(params.categories, remaining, self.cfg.refresh_ahead_share)
+            return Lookup(results, "exact", refresh=due)
 
         if self.embedder is None:
             return Lookup(None, "miss")

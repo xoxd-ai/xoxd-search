@@ -82,7 +82,8 @@ class FakeConn:
             (key,) = params
             row = db.rows.get(key)
             if row and row["live"]:
-                return Result([(json.dumps(row["results"]), row["count"])])
+                # ``remaining`` is the row's seconds to live; a test sets it.
+                return Result([(json.dumps(row["results"]), row["count"], row.get("remaining", row["ttl"]))])
             return Result()
         if sql == cache.HIT_SQL:
             (key,) = params
@@ -122,6 +123,7 @@ class FakeConn:
                 "ttl": p["ttl"],
                 "hits": old.get("hits", 0),
                 "live": True,
+                "remaining": p["ttl"],
             }
             return Result()
         if sql == cache.VECTOR_SQL:

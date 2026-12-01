@@ -96,8 +96,32 @@ class SXNGPlugin(Plugin):
         if any(getattr(engines.get(name), "paging", False) for name, _ in restored):
             container.paging = True
         search._pg_cache_hit = True  # pylint: disable=protected-access
+        if found.refresh:
+            self._refresh_ahead(cache, params, search.search_query)
         self.log.debug("PG cache %s hit (%d results)", found.kind, len(found.results))
         return False
+
+    def _refresh_ahead(self, cache, params: SearchParams, search_query) -> None:
+        """Ask the engines again in the background for a row near its expiry.
+
+        The visitor's page is already answered from the row. The background
+        search is a plain ``Search``: it runs no plugin hook, so it neither
+        reads the cache nor counts a client. Engine threads copy the request
+        context, so the work starts under a copy of this request's context."""
+        from flask import copy_current_request_context  # pylint: disable=import-outside-toplevel
+        from searx.search import Search  # pylint: disable=import-outside-toplevel
+
+        @copy_current_request_context
+        def run() -> list[dict[str, t.Any]]:
+            fresh = Search(search_query)
+            container = fresh.search()
+            container.close()
+            return serialize_results(container.get_ordered_results())
+
+        try:
+            cache.refresh(params, run)
+        except Exception as exc:  # pylint: disable=broad-except
+            self.log.info("refresh-ahead not started: %s", exc.__class__.__name__)
 
     def post_search(self, request: "SXNG_Request", search: "SearchWithPlugins") -> None:
         if getattr(search, "_pg_cache_hit", False) or getattr(search, "_xoxd_partial", False):

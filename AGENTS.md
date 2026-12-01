@@ -71,6 +71,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_CACHE_STORE_ASYNC` | Store results off the request thread, default `false` |
 | `XOXD_SEARCH_DEADLINE` | Seconds from search start, cache lookup included, after which the page answers with the engines that answered. Default 0: off. Late engines are dropped, as on an engine timeout |
 | `XOXD_BACKGROUND_BACKLOG` | Background embeds or stores held per process, default 32. Past it the work is skipped |
+| `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
 `GRANIAN_BACKPRESSURE=16` (`image/BUILD.bazel`, `//tests:image_test`). A
@@ -123,6 +124,12 @@ images cannot share the table:
 
 ## Unproven here
 
+- Refresh-ahead has not run in a live app. `pg_cache._refresh_ahead` starts a
+  plain `Search` on a background thread under a copy of the request context.
+  The tests cover the cache side on `FakeDB` only. Each process refreshes a
+  key once at a time, so two workers or two pods can each refresh the same
+  row. A refresh in which engines failed still replaces the row when it has
+  any result.
 - The SQL in `xoxd_search/migrations/` has not run against PostgreSQL with
   pgvector: `halfvec`, `halfvec_cosine_ops`, HNSW, the `ESCAPE` clause and
   `SET hnsw.iterative_scan`. Every cache and suggest test runs on `FakeDB`.

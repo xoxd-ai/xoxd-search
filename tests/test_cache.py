@@ -49,7 +49,10 @@ def test_cache_key_is_the_overlay_key_so_live_rows_still_match():
 
 
 def test_ttl_takes_the_longest_category():
-    assert cache.ttl_for("general") == 300
+    # Jess, TIN-8889 b4e1ce74: general one hour, news 300 seconds.
+    assert cache.ttl_for("general") == 3600
+    assert cache.ttl_for("news") == 300
+    assert cache.ttl_for("general,news") == 300
     assert cache.ttl_for("general,science") == 86400
     assert cache.ttl_for("") == cache.DEFAULT_TTL
     assert cache.ttl_for("unknown") == cache.DEFAULT_TTL
@@ -120,7 +123,7 @@ def test_miss_then_store_then_exact_hit_counts_the_hit():
     assert first.kind == "miss" and first.results is None and first.embedding is not None
     assert rc.store(p, [{"url": "https://r.test", "title": "r"}], first.embedding)
     row = db.rows[p.key]
-    assert row["model"] == "bge-m3-q8_0" and len(row["vec"]) == 1024 and row["ttl"] == 300
+    assert row["model"] == "bge-m3-q8_0" and len(row["vec"]) == 1024 and row["ttl"] == 3600
     again = rc.lookup(p)
     assert again.kind == "exact" and again.results == [{"url": "https://r.test", "title": "r"}]
     assert db.rows[p.key]["hits"] == 1
@@ -636,3 +639,121 @@ def test_pause_counters_are_exact_under_threads():
     for th in threads:
         th.join()
     assert emb._failures == 1600
+
+
+# --- refresh-ahead ---------------------------------------------------------------
+
+
+def _stored(db, p, rc, remaining):
+    assert rc.store(p, [{"url": "https://old.test", "title": "old"}], None, embed_tried=True)
+    db.rows[p.key]["remaining"] = remaining
+
+
+def _wait_idle(rc):
+    deadline = time.monotonic() + 5
+    while rc._refreshes.held and time.monotonic() < deadline:  # pylint: disable=protected-access
+        time.sleep(0.01)
+    assert rc._refreshes.held == 0  # pylint: disable=protected-access
+
+
+def test_refresh_is_due_only_for_general_rows_in_their_last_quarter():
+    assert cache.refresh_due("general", 899, 0.25)
+    assert not cache.refresh_due("general", 900, 0.25)
+    assert not cache.refresh_due("general", 10, 0)
+    assert not cache.refresh_due("general", None, 0.25)
+    assert not cache.refresh_due("news", 10, 0.25)
+    assert not cache.refresh_due("general,news", 10, 0.25)
+    assert not cache.refresh_due("science", 10, 0.25)
+    assert not cache.refresh_due("", 10, 0.25)
+
+
+def test_exact_hit_near_expiry_asks_for_a_refresh_and_still_answers():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    _stored(db, p, rc, 3000)
+    young = rc.lookup(p)
+    assert young.kind == "exact" and not young.refresh
+    db.rows[p.key]["remaining"] = 120
+    old = rc.lookup(p)
+    assert old.kind == "exact" and old.refresh
+    assert old.results == [{"url": "https://old.test", "title": "old"}]
+
+
+def test_news_row_near_expiry_asks_for_no_refresh():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params(cats="news")
+    _stored(db, p, rc, 5)
+    assert db.rows[p.key]["ttl"] == 300
+    assert not rc.lookup(p).refresh
+
+
+def test_refresh_ahead_share_zero_turns_it_off():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config(refresh_ahead_share=0.0))
+    p = params()
+    _stored(db, p, rc, 5)
+    assert not rc.lookup(p).refresh
+
+
+def test_refresh_stores_the_new_results_and_keeps_the_vector():
+    db = FakeDB()
+    emb, gw, cfg = client({"rust async": axis(1)})
+    rc = cache.ResultCache(db, emb, cfg)
+    p = params()
+    first = rc.lookup(p)
+    assert rc.store(p, [{"url": "https://old.test", "title": "old"}], first.embedding)
+    calls = len(gw.requests)
+    assert rc.refresh(p, lambda: [{"url": "https://new.test", "title": "new"}])
+    _wait_idle(rc)
+    row = db.rows[p.key]
+    assert row["results"] == [{"url": "https://new.test", "title": "new"}]
+    assert row["vec"] is not None and row["remaining"] == 3600
+    assert len(gw.requests) == calls  # a refresh embeds nothing
+
+
+def test_refresh_with_no_results_or_an_error_leaves_the_row():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    _stored(db, p, rc, 60)
+
+    def boom():
+        raise RuntimeError("engines down")
+
+    assert rc.refresh(p, lambda: [])
+    _wait_idle(rc)
+    assert rc.refresh(p, boom)
+    _wait_idle(rc)
+    row = db.rows[p.key]
+    assert row["results"] == [{"url": "https://old.test", "title": "old"}] and row["remaining"] == 60
+
+
+def test_one_refresh_per_key_and_a_bounded_backlog():
+    import threading  # pylint: disable=import-outside-toplevel
+
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    gate = threading.Event()
+    ran = []
+
+    def slow(tag):
+        def run():
+            gate.wait(5)
+            ran.append(tag)
+            return [{"url": f"https://{tag}.test", "title": tag}]
+
+        return run
+
+    p = params()
+    assert rc.refresh(p, slow("a"))
+    assert not rc.refresh(p, slow("a2"))  # the same key is already in flight
+    others = [params(q=f"q{i}") for i in range(cache.REFRESH_BACKLOG + 2)]
+    taken = [rc.refresh(o, slow(f"o{i}")) for i, o in enumerate(others)]
+    assert sum(taken) == cache.REFRESH_BACKLOG - 1  # the cap counts the running one
+    gate.set()
+    _wait_idle(rc)
+    assert "a" in ran and "a2" not in ran
+    assert rc.refresh(p, slow("a3"))  # the key is free again
+    _wait_idle(rc)
