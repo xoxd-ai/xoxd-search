@@ -80,6 +80,10 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
 | `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit |
 | `XOXD_TWO_PHASE_HTML` | `false`. The SSE path loses slow-engine results (see `searx/stream.py`) |
+| `XOXD_EMBED_REQUEST_BUDGET` | Seconds a search waits for its vector, default 0: it waits the whole `XOXD_EMBED_TIMEOUT`. Set, a late vector still reaches the stored row |
+| `XOXD_CACHE_STORE_ASYNC` | Store results off the request thread, default `false` |
+| `XOXD_SEARCH_DEADLINE` | Seconds from search start, cache lookup included, after which the page answers with the engines that answered. Default 0: off. Late engines are dropped, as on an engine timeout |
+| `XOXD_BACKGROUND_BACKLOG` | Background embeds or stores held per process, default 32. Past it the work is skipped |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
 `GRANIAN_BACKPRESSURE=16` (`image/BUILD.bazel`, `//tests:image_test`). A
