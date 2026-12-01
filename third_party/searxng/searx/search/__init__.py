@@ -22,6 +22,7 @@ from searx.network import initialize as initialize_network, check_network_config
 from searx.results import ResultContainer
 from searx.search.processors import PROCESSORS
 from searx.search.processors.abstract import RequestParams
+from xoxd_search import runtime as xoxd_runtime
 
 if t.TYPE_CHECKING:
     from .models import SearchQuery
@@ -55,6 +56,9 @@ class Search:
         self.result_container: ResultContainer = ResultContainer()
         self.start_time: float | None = None
         self.actual_timeout: float | None = None
+        # XOXD_SEARCH_DEADLINE counts from here, so the cache lookup and its
+        # embed spend the same budget as the engines.
+        self._xoxd_created = default_timer()
 
     def search_external_bang(self) -> bool:
         """Check if there is a external bang.  If yes, update
@@ -124,6 +128,8 @@ class Search:
         elif max_request_timeout is not None and query_timeout is not None:
             # Max & user query: From user query except if above max
             actual_timeout = min(query_timeout, max_request_timeout)
+
+        actual_timeout = xoxd_runtime.config().engine_timeout(actual_timeout, default_timer() - self._xoxd_created)
 
         logger.debug(
             "actual_timeout={0} (default_timeout={1}, ?timeout_limit={2}, max_request_timeout={3})".format(

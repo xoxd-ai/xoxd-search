@@ -11,10 +11,12 @@ its first 50 results, its vector and a TTL chosen by category.
 
 from __future__ import annotations
 
+import concurrent.futures
 import dataclasses
 import hashlib
 import json
 import logging
+import threading
 import typing as t
 
 from .config import Config
@@ -120,6 +122,9 @@ def serialize_results(ordered: t.Iterable[t.Any], limit: int = MAX_STORED_RESULT
             items = r.items()
         elif hasattr(r, "__dict__"):
             items = vars(r).items()
+        elif hasattr(r, "__struct_fields__"):
+            # A typed result (msgspec.Struct, MainResult) has no __dict__.
+            items = ((f, getattr(r, f, None)) for f in r.__struct_fields__)
         else:
             continue
         result: dict[str, t.Any] = {}
@@ -139,6 +144,66 @@ def _decode(results_json: t.Any) -> list[dict[str, t.Any]]:
     return json.loads(results_json) if isinstance(results_json, (str, bytes)) else list(results_json)
 
 
+# Fields the result container derives again when it takes a result: the parsed
+# URL (stored as a list of strings), the merge positions and the score.
+DERIVED_FIELDS = ("parsed_url", "positions", "score", "engines")
+
+
+def restore_results(rows: t.Iterable[dict[str, t.Any]]) -> list[tuple[str, dict[str, t.Any]]]:
+    """Stored rows as ``(engine, result dict)`` pairs for
+    ``ResultContainer.extend(engine, [result])``. The derived fields are
+    dropped so the container rebuilds them from ``url``; a row without a URL
+    is skipped, since the container cannot hash it."""
+    out: list[tuple[str, dict[str, t.Any]]] = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("url"):
+            continue
+        result = {k: v for k, v in row.items() if k not in DERIVED_FIELDS}
+        out.append((str(result.get("engine") or ""), result))
+    return out
+
+
+VECTOR_SQL = """UPDATE searxng_cache
+SET query_embedding = %(vec)s::halfvec, embed_model = %(model)s
+WHERE query_hash = %(key)s AND query_embedding IS NULL"""
+
+
+class Background:
+    """A small thread pool with a cap on the work it holds.
+
+    ``submit`` returns ``None`` instead of queueing past ``backlog``: a slow
+    backend then costs skipped work, never a growing queue of threads."""
+
+    def __init__(self, workers: int, backlog: int, name: str):
+        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix=name)
+        self._lock = threading.Lock()
+        self._held = 0
+        self.backlog = backlog
+
+    def _done(self, _: concurrent.futures.Future) -> None:
+        with self._lock:
+            self._held -= 1
+
+    def submit(self, fn: t.Callable[..., t.Any], *args: t.Any) -> concurrent.futures.Future | None:
+        with self._lock:
+            if self._held >= self.backlog:
+                return None
+            self._held += 1
+        try:
+            fut = self._pool.submit(fn, *args)
+        except RuntimeError:  # the interpreter is shutting down
+            with self._lock:
+                self._held -= 1
+            return None
+        fut.add_done_callback(self._done)
+        return fut
+
+    @property
+    def held(self) -> int:
+        with self._lock:
+            return self._held
+
+
 @dataclasses.dataclass
 class Lookup:
     results: list[dict[str, t.Any]] | None
@@ -149,6 +214,9 @@ class Lookup:
     # ``store`` then never embeds again: a second call after a timeout costs a
     # second timeout on the request path.
     embed_tried: bool = False
+    # The embed still running after ``embed_request_budget``; ``store`` takes
+    # its vector when it arrives.
+    pending: concurrent.futures.Future | None = None
 
 
 def _is_pool_timeout(exc: BaseException) -> bool:
@@ -160,12 +228,22 @@ class ResultCache:
     """Lookup and store. No pool connection is held while the gateway embeds:
     the exact read returns its connection first, and the semantic read takes a
     new one after the vector arrives. A pool wait past ``pg_pool_timeout``
-    fails open, so the search runs its engines."""
+    fails open, so the search runs its engines.
+
+    With ``embed_request_budget`` set, the embed runs on a background thread
+    and the search waits only the budget for it. A late vector reaches the
+    stored row through ``VECTOR_SQL``. With ``cache_store_async`` set, the
+    write runs on a background thread too."""
+
+    EMBED_WORKERS = 4
+    STORE_WORKERS = 2
 
     def __init__(self, pool: t.Any, embedder: EmbedClient | None, cfg: Config):
         self.pool = pool
         self.embedder = embedder
         self.cfg = cfg
+        self._embeds = Background(self.EMBED_WORKERS, cfg.background_backlog, "xoxd-embed")
+        self._stores = Background(self.STORE_WORKERS, cfg.background_backlog, "xoxd-store")
 
     def _exact(self, params: SearchParams) -> list[dict[str, t.Any]] | None:
         with self.pool.connection() as conn:
@@ -193,6 +271,24 @@ class ResultCache:
                 return row
             return None
 
+    def _embed_within_budget(self, query: str) -> tuple[list[float] | None, concurrent.futures.Future | None]:
+        """The vector, or ``None`` and the still running call."""
+        assert self.embedder is not None
+        budget = self.cfg.embed_request_budget
+        if budget <= 0:
+            return self.embedder.embed(query), None
+        fut = self._embeds.submit(self.embedder.embed, query)
+        if fut is None:
+            log.info("embed backlog full; search runs without a vector")
+            return None, None
+        try:
+            return fut.result(timeout=budget), None
+        except concurrent.futures.TimeoutError:
+            return None, fut
+        except Exception as exc:  # pylint: disable=broad-except
+            log.info("embed failed: %s", exc.__class__.__name__)
+            return None, None
+
     def lookup(self, params: SearchParams) -> Lookup:
         try:
             exact = self._exact(params)
@@ -206,9 +302,9 @@ class ResultCache:
 
         if self.embedder is None:
             return Lookup(None, "miss")
-        vec = self.embedder.embed(params.query)
+        vec, pending = self._embed_within_budget(params.query)
         if vec is None:
-            return Lookup(None, "miss", embed_tried=True)
+            return Lookup(None, "miss", embed_tried=True, pending=pending)
         try:
             row = self._nearest(params, vec)
         except Exception as exc:  # pylint: disable=broad-except
@@ -226,11 +322,54 @@ class ResultCache:
         results: list[dict[str, t.Any]],
         embedding: list[float] | None,
         embed_tried: bool = False,
+        pending: concurrent.futures.Future | None = None,
     ) -> bool:
         if not results:
             return False
-        if embedding is None and self.embedder is not None and not embed_tried:
+        if embedding is None and pending is None and self.embedder is not None and not embed_tried:
             embedding = self.embedder.embed(params.query)
+        if self.cfg.cache_store_async:
+            if self._stores.submit(self._store_later, params, results, embedding, pending) is None:
+                log.warning("PG cache store backlog full; results not stored")
+                return False
+            return True
+        if embedding is None and pending is not None and pending.done():
+            embedding, pending = _vector_of(pending), None
+        if not self._write(params, results, embedding):
+            return False
+        if embedding is None and pending is not None:
+            # Added after the write, so the UPDATE finds the row.
+            pending.add_done_callback(lambda fut: self._stores.submit(self._attach_vector, params, fut))
+        return True
+
+    def _store_later(
+        self,
+        params: SearchParams,
+        results: list[dict[str, t.Any]],
+        embedding: list[float] | None,
+        pending: concurrent.futures.Future | None,
+    ) -> None:
+        try:
+            if embedding is None and pending is not None:
+                # The call is bounded by embed_timeout from its own start.
+                embedding = _vector_of(pending, self.cfg.embed_timeout)
+            self._write(params, results, embedding)
+        except Exception as exc:  # pylint: disable=broad-except
+            log.warning("PG cache write error: %s", exc.__class__.__name__)
+
+    def _attach_vector(self, params: SearchParams, fut: concurrent.futures.Future) -> None:
+        vec = _vector_of(fut)
+        if vec is None:
+            return
+        try:
+            with self.pool.connection() as conn:
+                conn.execute(
+                    VECTOR_SQL, {"vec": vector_literal(vec), "model": self.cfg.embed_model, "key": params.key}
+                )
+        except Exception as exc:  # pylint: disable=broad-except
+            log.info("late vector not stored: %s", exc.__class__.__name__)
+
+    def _write(self, params: SearchParams, results: list[dict[str, t.Any]], embedding: list[float] | None) -> bool:
         try:
             with self.pool.connection() as conn:
                 conn.execute(
@@ -255,3 +394,11 @@ class ResultCache:
             log.warning("PG cache pool busy; results not stored")
             return False
         return True
+
+
+def _vector_of(fut: concurrent.futures.Future, timeout: float | None = 0) -> list[float] | None:
+    """The vector a background embed returned, or ``None``."""
+    try:
+        return fut.result(timeout=timeout)
+    except Exception:  # pylint: disable=broad-except
+        return None

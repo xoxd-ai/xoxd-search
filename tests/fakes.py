@@ -124,6 +124,12 @@ class FakeConn:
                 "live": True,
             }
             return Result()
+        if sql == cache.VECTOR_SQL:
+            row = db.rows.get(params["key"])
+            if row is not None and row["vec"] is None:
+                row["vec"] = parse_vec(params["vec"])
+                row["model"] = params["model"]
+            return Result()
         if sql == suggest.PREFIX_SQL:
             pattern = params["prefix"]
             assert pattern.endswith("%")
