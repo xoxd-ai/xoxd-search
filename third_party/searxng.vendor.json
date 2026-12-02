@@ -42,6 +42,7 @@
     "searx/templates/simple/index.html",
     "searx/templates/simple/info.html",
     "searx/templates/simple/macros.html",
+    "searx/templates/simple/page_with_header.html",
     "searx/templates/simple/preferences.html",
     "searx/templates/simple/preferences/save_link.html",
     "searx/templates/simple/results.html",

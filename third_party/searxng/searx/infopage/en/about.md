@@ -1,5 +1,7 @@
 # About SearXNG
 
+Great Falls Metasearch is run by xoxd.ai in Lewiston, Maine.
+
 SearXNG is a [metasearch engine], aggregating the results of other
 {{link('search engines', 'preferences')}}.
 

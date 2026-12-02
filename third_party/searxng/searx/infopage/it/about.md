@@ -1,7 +1,10 @@
 # Informazioni su SearXNG
 
-SearXNG è un [metamotore di ricerca] che aggrega i risultati di altri motori di
-ricerca.  {{link('motori di ricerca', 'preferences')}}.
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch è gestito da xoxd.ai a Lewiston, nel Maine.
+
+SearXNG è un [metamotore di ricerca] che aggrega i risultati di altri
+{{link('motori di ricerca', 'preferences')}}.
 
 Il progetto SearXNG è guidato da una comunità aperta, unisciti a noi su Matrix
 se hai domande o vuoi semplicemente chiacchierare.  Se avete domande o volete

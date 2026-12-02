@@ -1,70 +1,71 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""DRAFT brand strings for search.xoxd.ai, for Jess to edit (TIN-8889).
+"""Brand strings for search.xoxd.ai (TIN-8889).
 
-Jess, TIN-8889 ``a265257f``, on the display name, motto and about text: "I-81
-drafts, you edit". Every string here is a DRAFT.
+Jess set the name, the credit, the motto, the engines notice, the About line
+and the footer in TIN-8889 ``edc04c4a``. Her "curtosy" ships as "courtesy".
+Those strings are hers and carry no DRAFT mark.
 
-Nothing renders ``DISPLAY_NAME``, ``MOTTO`` or ``ABOUT`` yet. They go live only
-after she edits them, by a change that wires them into the page.
+Two lines are still DRAFT placeholders for her edit, on her answers in
+TIN-8889 ``e280c60f``: the storage note on About and the busy line. Neither
+states what the service keeps, for how long or who receives a search.
+``DRAFTS`` names them.
 
-The page does render the three placeholder lines in ``PAGE_STRINGS``, on her
-answers in TIN-8889 ``e280c60f``: "Remove promises now" and "One page, busy
-sign". Each is a neutral placeholder for her edit. None states what the
-service keeps, for how long or who receives a search.
-
-Each string is drawn only from words already on the record. ``SOURCES`` names
-the record for each one. No claim is added: the about text says what the site
-does (it asks third-party engines) and credits SearXNG (XL-ATTR-004).
+``SOURCES`` names the record for each string.
 """
 
 from __future__ import annotations
 
-DRAFT = True
+# Jess, edc04c4a: "Great Falls Metasearch, curtosy of xoxd.ai". The tab title
+# and the wordmark show the name. The credit stands next to it.
+DISPLAY_NAME = "Great Falls Metasearch"
+CREDIT = "courtesy of xoxd.ai"
 
-# DRAFT. Her words, f126ac02: "branding xoxd.ai search". The lower-case
-# "xoxd.ai" follows the xoxd.ai copy ruling of 2026-11-19 (TIN-4435, TIN-8495).
-DISPLAY_NAME = "xoxd.ai search"
+# Jess, edc04c4a: "No motto". Nothing renders it.
+MOTTO = ""
 
-# DRAFT. The last sentence of the xoxd.ai home thesis, word for word
-# (src/content/copy/home-thesis.md).
-MOTTO = "Down to metal, owned by you."
+# Jess, edc04c4a, About first paragraph: "One line for now".
+ABOUT = "Great Falls Metasearch is run by xoxd.ai in Lewiston, Maine."
 
-# DRAFT. "for the locality" and "for locals" are hers (5a98fc57, f126ac02).
-# The SearXNG credit and licence are facts of this repository.
-ABOUT = (
-    "xoxd.ai search is search for locals, a public benefit tool for the locality. "
-    "It sends each search to third-party search engines and shows their results. "
-    "It runs SearXNG, an open metasearch engine by the SearXNG developers, "
-    "under the AGPL-3.0-or-later licence. "
-    "The source code is at https://github.com/xoxd-ai/xoxd-search."
-)
+# Jess, edc04c4a. ``engines_notice`` fills in n and total.
+ENGINES_NOTICE = "{n} of {total} search engines did not answer."
 
-# DRAFT. Placeholder. It stands on the About page where the upstream promises
-# of no stored search data and no third-party sharing stood. It makes no
-# retention claim: the full statement is hers to write.
+# Jess, edc04c4a, footer on every page.
+FOOTER = "Backend infrastructure may include offsite burst compute provided by Modal Labs and GCP."
+
+# DRAFT. Placeholder. It stands on the About page, after the page text, where
+# the upstream promises of no stored search data and no third-party sharing
+# stood. It makes no retention claim: the full statement is hers to write.
 STORAGE_NOTE = "A full statement of what this service keeps is coming."
-
-# DRAFT. Placeholder. It stands above the results when engines failed, and the
-# page lists their names after it.
-ENGINES_NOTICE = "These search engines did not answer:"
 
 # DRAFT. Placeholder. It shows under the search box from submit until the
 # result page arrives.
 BUSY_LINE = "Asking the search engines."
 
-# The placeholder lines a template may render, by name. ``DISPLAY_NAME``,
-# ``MOTTO`` and ``ABOUT`` are not here: they wait for her edit.
+DRAFTS = frozenset({"STORAGE_NOTE", "BUSY_LINE"})
+
+# The lines a template may render, by name. ``MOTTO`` is not here: it is empty
+# and not rendered. ``ABOUT`` is the first paragraph of each about.md.
 PAGE_STRINGS = {
+    "DISPLAY_NAME": DISPLAY_NAME,
+    "CREDIT": CREDIT,
+    "FOOTER": FOOTER,
     "STORAGE_NOTE": STORAGE_NOTE,
-    "ENGINES_NOTICE": ENGINES_NOTICE,
     "BUSY_LINE": BUSY_LINE,
 }
 
 SOURCES = {
-    "DISPLAY_NAME": "TIN-8889 f126ac02, her words 'branding xoxd.ai search'; lower case by TIN-4435 and TIN-8495",
-    "MOTTO": "xoxd.ai src/content/copy/home-thesis.md, last sentence, word for word",
-    "ABOUT": "TIN-8889 5a98fc57 'for the locality', f126ac02 'for locals'; SearXNG credit per XL-ATTR-004",
+    "DISPLAY_NAME": "TIN-8889 edc04c4a 'Great Falls Metasearch, curtosy of xoxd.ai'",
+    "CREDIT": "TIN-8889 edc04c4a 'Great Falls Metasearch, curtosy of xoxd.ai', spelled courtesy",
+    "MOTTO": "TIN-8889 edc04c4a 'No motto'",
+    "ABOUT": "TIN-8889 edc04c4a 'One line for now', the option's line",
+    "ENGINES_NOTICE": "TIN-8889 edc04c4a '{n} of {total} search engines did not answer.'",
+    "FOOTER": "TIN-8889 edc04c4a 'Translator and search, your words', the option's sentence",
     "STORAGE_NOTE": "TIN-8889 e280c60f 'Remove promises now'; placeholder, no retention claim",
-    "ENGINES_NOTICE": "TIN-8889 e280c60f 'Yes, all of it as drafts'; search-ux review finding 2; placeholder",
     "BUSY_LINE": "TIN-8889 e280c60f 'One page, busy sign'; placeholder",
 }
+
+
+def engines_notice(n: int, total: int) -> str:
+    """The line above the results when ``n`` of ``total`` engines did not
+    answer."""
+    return ENGINES_NOTICE.format(n=n, total=total)

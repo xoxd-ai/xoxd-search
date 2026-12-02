@@ -7,7 +7,7 @@
   "use strict";
   // The result page waits at most 8 seconds for its engines. Past this the
   // sign clears, so a navigation that never happened does not leave it stuck.
-  const SAFETY_MS = 30000;
+  const SAFETY_MS = 10000;
   const form = document.getElementById("search");
   const input = document.getElementById("q");
   if (!form || !input) return;

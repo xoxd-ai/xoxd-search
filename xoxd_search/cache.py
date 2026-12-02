@@ -1,17 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """PostgreSQL result cache with a bge-m3 semantic key.
 
-A search first looks up its exact key: query, categories, language, page and
-safe-search level. On a miss it embeds the query through the gateway and asks
-the HNSW cosine index for the nearest cached query with the same categories,
-language, page, safe-search level and embedding model. A neighbour closer than
-``semantic_threshold`` answers the search. A search that ran its engines stores
-its first 50 results, its vector and a TTL chosen by category.
+A search first looks up its exact key: query, categories, language, page,
+safe-search level, time range and the sorted list of engines it asks. On a miss
+it embeds the query through the gateway and asks the HNSW cosine index for the
+nearest cached query with the same filters and embedding model. A neighbour
+closer than ``semantic_threshold`` answers the search. A search that ran its
+engines stores its first 50 results, its vector and a TTL chosen by category.
 
 A general row lives one hour. An exact hit in the last quarter of that hour
 still answers from the row, and one background search runs the engines again
 and stores the row anew (refresh-ahead). A search that includes news lives 300
 seconds and is never refreshed ahead. Jess, TIN-8889 ``b4e1ce74``.
+
+A search in which an engine did not answer lives at most ``DEGRADED_TTL``
+seconds, so the page that names the missing engines is not served for an hour.
+A refresh that comes back with a missing engine and fewer results than the row
+holds leaves the row as it was. A refresh that returns nothing, fails or is
+kept out so starts a cooldown of ``REFRESH_COOLDOWN`` seconds for its key.
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 import typing as t
 
 from .config import Config
@@ -43,12 +50,18 @@ CATEGORY_TTLS = {
     "news": 300,
 }
 DEFAULT_TTL = 300
+# The longest life of a row stored while an engine did not answer.
+DEGRADED_TTL = 300
 # Categories whose rows are refreshed ahead of their expiry.
 REFRESH_AHEAD_CATEGORIES = frozenset({"general"})
 # Background refreshes waiting or running per process. Each one asks every
 # engine of its search, so the cap bounds the egress a busy hour adds.
 REFRESH_WORKERS = 1
 REFRESH_BACKLOG = 4
+# Seconds a key waits for its next refresh after one that brought nothing new.
+REFRESH_COOLDOWN = 300
+# Keys whose cooldown is remembered; past it expired entries are dropped.
+REFRESH_COOLDOWN_KEYS = 4096
 MAX_STORED_RESULTS = 50
 
 EXACT_SQL = """SELECT results_json, result_count,
@@ -66,16 +79,18 @@ WHERE query_embedding IS NOT NULL
   AND language = %(language)s
   AND pageno = %(pageno)s
   AND safesearch = %(safesearch)s
+  AND time_range = %(time_range)s
+  AND engines = %(engines)s
 ORDER BY query_embedding <=> %(vec)s::halfvec
 LIMIT 1"""
 
 HIT_SQL = "UPDATE searxng_cache SET hit_count = hit_count + 1 WHERE query_hash = %s"
 
 STORE_SQL = """INSERT INTO searxng_cache
-    (query_hash, query, categories, language, pageno, safesearch, result_count,
-     results_json, query_embedding, embed_model, expires_at)
+    (query_hash, query, categories, language, pageno, safesearch, time_range, engines,
+     result_count, results_json, query_embedding, embed_model, expires_at)
 VALUES (%(key)s, %(query)s, %(categories)s, %(language)s, %(pageno)s, %(safesearch)s,
-        %(count)s, %(results)s::jsonb, %(vec)s::halfvec, %(model)s,
+        %(time_range)s, %(engines)s, %(count)s, %(results)s::jsonb, %(vec)s::halfvec, %(model)s,
         NOW() + make_interval(secs => %(ttl)s))
 ON CONFLICT (query_hash) DO UPDATE SET
     results_json = EXCLUDED.results_json,
@@ -108,6 +123,13 @@ class SearchParams:
     language: str
     pageno: int
     safesearch: int
+    time_range: str = ""
+    # The names of the engines the search asks, sorted and without repeats.
+    engines: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "time_range", self.time_range or "")
+        object.__setattr__(self, "engines", tuple(sorted({str(e) for e in self.engines})))
 
     @classmethod
     def from_search_query(cls, sq: t.Any) -> "SearchParams":
@@ -117,20 +139,43 @@ class SearchParams:
             language=sq.lang,
             pageno=int(sq.pageno),
             safesearch=int(sq.safesearch),
+            time_range=getattr(sq, "time_range", None) or "",
+            engines=tuple(e.name for e in getattr(sq, "engineref_list", None) or ()),
         )
 
     @property
+    def engines_text(self) -> str:
+        return ",".join(self.engines)
+
+    @property
     def key(self) -> str:
-        return cache_key(self.query, self.categories, self.language, self.pageno, self.safesearch)
+        return cache_key(
+            self.query, self.categories, self.language, self.pageno, self.safesearch, self.time_range, self.engines
+        )
 
     @property
     def ttl(self) -> int:
         return ttl_for(self.categories)
 
 
-def cache_key(query: str, categories: str, language: str, pageno: int, safesearch: int = 0) -> str:
-    """The k8s-overlay-v2 key, kept byte for byte so live rows still match."""
+def cache_key(
+    query: str,
+    categories: str,
+    language: str,
+    pageno: int,
+    safesearch: int = 0,
+    time_range: str | None = "",
+    engines: t.Iterable[str] = (),
+) -> str:
+    """The k8s-overlay-v2 key, plus the time range and the sorted engine list.
+
+    With no time range and no engines the key is the overlay key byte for byte.
+    A search with a time range or an engine list never shares a key with one
+    without them."""
     raw = f"{query.strip().lower()}|{categories}|{language}|{pageno}|{safesearch}"
+    names = sorted({str(e) for e in engines})
+    if time_range or names:
+        raw += "|" + json.dumps({"time_range": time_range or "", "engines": names}, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
@@ -263,6 +308,17 @@ class Lookup:
     # An exact hit near its expiry: the caller answers from it and hands
     # ``ResultCache.refresh`` a search to run in the background.
     refresh: bool = False
+    # The stored ``result_count`` of an exact hit.
+    count: int | None = None
+
+
+@dataclasses.dataclass
+class Fresh:
+    """What a background refresh brought back. ``degraded`` is true when an
+    engine did not answer."""
+
+    results: list[dict[str, t.Any]]
+    degraded: bool = False
 
 
 def _is_pool_timeout(exc: BaseException) -> bool:
@@ -294,6 +350,7 @@ class ResultCache:
         cfg: Config,
         suggest_embedder: EmbedClient | None = None,
         background: t.Callable[[t.Callable[[], None]], None] = _in_background,
+        clock: t.Callable[[], float] = time.monotonic,
     ):
         self.pool = pool
         self.embedder = embedder
@@ -301,6 +358,9 @@ class ResultCache:
         self._refreshes = Background(REFRESH_WORKERS, REFRESH_BACKLOG, "xoxd-refresh")
         self._refreshing: set[str] = set()
         self._refresh_lock = threading.Lock()
+        # Key to the clock reading at which its cooldown ends.
+        self._cooldown: dict[str, float] = {}
+        self._clock = clock
         self._embeds = Background(self.EMBED_WORKERS, cfg.background_backlog, "xoxd-embed")
         self._stores = Background(self.STORE_WORKERS, cfg.background_backlog, "xoxd-store")
         self.suggest_embedder = suggest_embedder
@@ -339,38 +399,67 @@ class ResultCache:
             with self._index_lock:
                 self._indexing -= 1
 
-    def _exact(self, params: SearchParams) -> tuple[list[dict[str, t.Any]], float | None] | None:
-        """The stored results and the seconds the row has left."""
+    def _exact(self, params: SearchParams) -> tuple[list[dict[str, t.Any]], float | None, int | None] | None:
+        """The stored results, the seconds the row has left and its count."""
         with self.pool.connection() as conn:
             row = conn.execute(EXACT_SQL, (params.key,)).fetchone()
             if not row:
                 return None
             conn.execute(HIT_SQL, (params.key,))
             remaining = float(row[2]) if len(row) > 2 and row[2] is not None else None
-            return _decode(row[0]), remaining
+            count = int(row[1]) if len(row) > 1 and row[1] is not None else None
+            return _decode(row[0]), remaining, count
 
-    def refresh(self, params: SearchParams, run: t.Callable[[], list[dict[str, t.Any]]]) -> bool:
+    def _start_cooldown(self, key: str) -> None:
+        with self._refresh_lock:
+            now = self._clock()
+            if len(self._cooldown) >= REFRESH_COOLDOWN_KEYS:
+                self._cooldown = {k: end for k, end in self._cooldown.items() if end > now}
+            if len(self._cooldown) < REFRESH_COOLDOWN_KEYS:
+                self._cooldown[key] = now + REFRESH_COOLDOWN
+
+    def refresh(
+        self,
+        params: SearchParams,
+        run: t.Callable[[], "Fresh | list[dict[str, t.Any]]"],
+        stored_count: int | None = None,
+    ) -> bool:
         """Run ``run`` in the background and store what it returns under
-        ``params``. ``run`` asks the engines and returns serialized results.
+        ``params``. ``run`` asks the engines and returns a ``Fresh`` or a plain
+        list of serialized results.
 
         One refresh per key runs at a time in this process, and at most
         ``REFRESH_BACKLOG`` wait. A refresh that returns nothing, or fails,
-        leaves the row as it was, so the row then expires on time. The stored
-        row keeps its vector (``STORE_SQL``); no embed call is made."""
+        leaves the row as it was, so the row then expires on time. A degraded
+        refresh with fewer results than ``stored_count`` leaves the row too.
+        Each of those three starts the key's cooldown, in which ``refresh``
+        starts nothing. The stored row keeps its vector (``STORE_SQL``); no
+        embed call is made."""
         key = params.key
         with self._refresh_lock:
+            end = self._cooldown.get(key)
+            if end is not None:
+                if self._clock() < end:
+                    return False
+                del self._cooldown[key]
             if key in self._refreshing:
                 return False
             self._refreshing.add(key)
 
         def work() -> None:
+            kept = True
             try:
-                results = run()
-                if results:
-                    self._write(params, results, None)
+                fresh = run()
+                if not isinstance(fresh, Fresh):
+                    fresh = Fresh(list(fresh or []))
+                worse = fresh.degraded and stored_count is not None and len(fresh.results) < stored_count
+                if fresh.results and not worse:
+                    kept = not self._write(params, fresh.results, None, degraded=fresh.degraded)
             except Exception as exc:  # pylint: disable=broad-except
                 log.info("refresh-ahead failed: %s", exc.__class__.__name__)
             finally:
+                if kept:
+                    self._start_cooldown(key)
                 with self._refresh_lock:
                     self._refreshing.discard(key)
 
@@ -391,6 +480,8 @@ class ResultCache:
                     "language": params.language,
                     "pageno": params.pageno,
                     "safesearch": params.safesearch,
+                    "time_range": params.time_range,
+                    "engines": params.engines_text,
                 },
             ).fetchone()
             if row and row[3] is not None and float(row[3]) < self.cfg.semantic_threshold:
@@ -425,9 +516,9 @@ class ResultCache:
             log.warning("PG cache pool busy; search runs uncached")
             return Lookup(None, "miss", embed_tried=True)
         if exact is not None:
-            results, remaining = exact
+            results, remaining, count = exact
             due = refresh_due(params.categories, remaining, self.cfg.refresh_ahead_share)
-            return Lookup(results, "exact", refresh=due)
+            return Lookup(results, "exact", refresh=due, count=count)
 
         if self.embedder is None:
             return Lookup(None, "miss")
@@ -452,19 +543,22 @@ class ResultCache:
         embedding: list[float] | None,
         embed_tried: bool = False,
         pending: concurrent.futures.Future | None = None,
+        degraded: bool = False,
     ) -> bool:
+        """Store a search that ran its engines. ``degraded`` (an engine did not
+        answer) caps the row's life at ``DEGRADED_TTL``."""
         if not results:
             return False
         if embedding is None and pending is None and self.embedder is not None and not embed_tried:
             embedding = self.embedder.embed(params.query)
         if self.cfg.cache_store_async:
-            if self._stores.submit(self._store_later, params, results, embedding, pending) is None:
+            if self._stores.submit(self._store_later, params, results, embedding, pending, degraded) is None:
                 log.warning("PG cache store backlog full; results not stored")
                 return False
             return True
         if embedding is None and pending is not None and pending.done():
             embedding, pending = _vector_of(pending), None
-        if not self._write(params, results, embedding):
+        if not self._write(params, results, embedding, degraded=degraded):
             return False
         if embedding is None and pending is not None:
             # Added after the write, so the UPDATE finds the row.
@@ -477,12 +571,13 @@ class ResultCache:
         results: list[dict[str, t.Any]],
         embedding: list[float] | None,
         pending: concurrent.futures.Future | None,
+        degraded: bool = False,
     ) -> None:
         try:
             if embedding is None and pending is not None:
                 # The call is bounded by embed_timeout from its own start.
                 embedding = _vector_of(pending, self.cfg.embed_timeout)
-            self._write(params, results, embedding)
+            self._write(params, results, embedding, degraded=degraded)
         except Exception as exc:  # pylint: disable=broad-except
             log.warning("PG cache write error: %s", exc.__class__.__name__)
 
@@ -498,7 +593,14 @@ class ResultCache:
         except Exception as exc:  # pylint: disable=broad-except
             log.info("late vector not stored: %s", exc.__class__.__name__)
 
-    def _write(self, params: SearchParams, results: list[dict[str, t.Any]], embedding: list[float] | None) -> bool:
+    def _write(
+        self,
+        params: SearchParams,
+        results: list[dict[str, t.Any]],
+        embedding: list[float] | None,
+        degraded: bool = False,
+    ) -> bool:
+        ttl = min(params.ttl, DEGRADED_TTL) if degraded else params.ttl
         try:
             with self.pool.connection() as conn:
                 conn.execute(
@@ -510,11 +612,13 @@ class ResultCache:
                         "language": params.language,
                         "pageno": params.pageno,
                         "safesearch": params.safesearch,
+                        "time_range": params.time_range,
+                        "engines": params.engines_text,
                         "count": len(results),
                         "results": json.dumps(results, ensure_ascii=False),
                         "vec": vector_literal(embedding) if embedding is not None else None,
                         "model": self.cfg.embed_model if embedding is not None else None,
-                        "ttl": params.ttl,
+                        "ttl": ttl,
                     },
                 )
         except Exception as exc:  # pylint: disable=broad-except

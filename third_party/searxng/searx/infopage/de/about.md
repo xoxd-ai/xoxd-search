@@ -1,5 +1,8 @@
 # Über SearXNG
 
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch wird von xoxd.ai in Lewiston, Maine, betrieben.
+
 SearXNG ist eine [Metasuchmaschine], welche die Ergebnisse anderer
 {{link('Suchmaschinen', 'preferences')}} sammelt und aufbereitet.
 

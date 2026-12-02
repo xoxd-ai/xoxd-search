@@ -102,6 +102,8 @@ class FakeConn:
                     and row["language"] == params["language"]
                     and row["pageno"] == params["pageno"]
                     and row["safesearch"] == params["safesearch"]
+                    and row["time_range"] == params["time_range"]
+                    and row["engines"] == params["engines"]
                 ):
                     cands.append((cosine_distance(row["vec"], vec), key, row))
             cands.sort(key=lambda c: c[0])
@@ -116,6 +118,8 @@ class FakeConn:
                 "language": p["language"],
                 "pageno": p["pageno"],
                 "safesearch": p["safesearch"],
+                "time_range": p["time_range"],
+                "engines": p["engines"],
                 "count": p["count"],
                 "results": json.loads(p["results"]),
                 "svec": old.get("svec"),

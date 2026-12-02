@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""DRAFT brand strings stay drafts until Jess edits them (TIN-8889 a265257f)."""
+"""Brand strings: Jess's wording from TIN-8889 edc04c4a, two DRAFT placeholders
+from e280c60f, and the About pages without the upstream promises."""
 
 from __future__ import annotations
 
@@ -9,65 +10,110 @@ from pathlib import Path
 from xoxd_search import brand
 
 ROOT = Path(__file__).absolute().parents[1]
-TEMPLATES = ROOT / "third_party/searxng/searx/templates/simple"
-INFOPAGE = ROOT / "third_party/searxng/searx/infopage"
-# Waiting for her edit: nothing renders these.
-UNWIRED = {"DISPLAY_NAME": brand.DISPLAY_NAME, "MOTTO": brand.MOTTO, "ABOUT": brand.ABOUT}
-STRINGS = {**UNWIRED, **brand.PAGE_STRINGS}
+SEARX = ROOT / "third_party/searxng/searx"
+TEMPLATES = SEARX / "templates/simple"
+INFOPAGE = SEARX / "infopage"
+STRINGS = {
+    "DISPLAY_NAME": brand.DISPLAY_NAME,
+    "CREDIT": brand.CREDIT,
+    "MOTTO": brand.MOTTO,
+    "ABOUT": brand.ABOUT,
+    "ENGINES_NOTICE": brand.ENGINES_NOTICE,
+    "FOOTER": brand.FOOTER,
+    "STORAGE_NOTE": brand.STORAGE_NOTE,
+    "BUSY_LINE": brand.BUSY_LINE,
+}
 
 
-def test_every_string_is_marked_draft_and_cites_its_source():
-    assert brand.DRAFT is True
+def test_her_strings_are_set_word_for_word():
+    assert brand.DISPLAY_NAME == "Great Falls Metasearch"
+    assert brand.CREDIT == "courtesy of xoxd.ai"
+    assert brand.MOTTO == ""
+    assert brand.ABOUT == "Great Falls Metasearch is run by xoxd.ai in Lewiston, Maine."
+    assert brand.ENGINES_NOTICE == "{n} of {total} search engines did not answer."
+    assert brand.FOOTER == "Backend infrastructure may include offsite burst compute provided by Modal Labs and GCP."
+    assert brand.engines_notice(2, 9) == "2 of 9 search engines did not answer."
+
+
+def test_only_the_two_placeholders_are_marked_draft_and_every_string_cites_its_source():
+    assert brand.DRAFTS == {"STORAGE_NOTE", "BUSY_LINE"}
     assert set(brand.SOURCES) == set(STRINGS)
     text = (ROOT / "xoxd_search/brand.py").read_text()
     for name in STRINGS:
-        before = text[: text.index(f"{name} = ")]
-        assert "# DRAFT" in before.split("\n\n")[-1], name
+        before = text[: text.index(f"\n{name} = ")].split("\n\n")[-1]
+        assert ("# DRAFT" in before) == (name in brand.DRAFTS), name
+    assert "DRAFT = True" not in text
 
 
 def test_house_punctuation():
     for name, value in STRINGS.items():
-        assert value.strip() == value and value, name
+        assert value.strip() == value, name
         for bad in ("—", " – ", " -- ", ";"):
             assert bad not in value, (name, bad)
 
 
-def test_about_credits_searxng_and_its_licence_and_names_third_party_engines():
-    assert "SearXNG" in brand.ABOUT
-    assert "AGPL-3.0-or-later" in brand.ABOUT
-    assert "third-party search engines" in brand.ABOUT
-    assert "https://github.com/xoxd-ai/xoxd-search" in brand.ABOUT
+def test_name_is_the_tab_title_and_the_wordmark_and_no_searxng_wordmark_shows():
+    webapp = (SEARX / "webapp.py").read_text()
+    assert "kwargs['instance_name'] = XOXD_PAGE_STRINGS['DISPLAY_NAME']" in webapp
+    assert "kwargs['xoxd_brand'] = XOXD_PAGE_STRINGS" in webapp
+    assert '<title>{% block title %}{% endblock %}{{ instance_name }}</title>' in (TEMPLATES / "base.html").read_text()
+    assert 'instance_name: "Great Falls Metasearch"' in (SEARX / "settings.yml").read_text()
+    index = (TEMPLATES / "index.html").read_text()
+    search = (TEMPLATES / "search.html").read_text()
+    header = (TEMPLATES / "page_with_header.html").read_text()
+    for name, html in (("index", index), ("search", search), ("header", header)):
+        assert "{{ xoxd_brand.DISPLAY_NAME }}" in html, name
+        assert "{{ xoxd_brand.CREDIT }}" in html, name
+        assert "searxng-wordmark" not in html and "img/searxng" not in html, name
+    css = (ROOT / "theme/searxng-xoxd.css").read_text()
+    assert re.search(r"\.index \.title \{\s*background: none;", css)
+    for path in [*TEMPLATES.rglob("*.html"), ROOT / "xoxd_search/brand.py", SEARX / "settings.yml"]:
+        assert "searchies" not in path.read_text().lower(), path.name
 
 
-def test_name_motto_and_about_are_not_wired_into_the_page_yet():
-    webapp = (ROOT / "third_party/searxng/searx/webapp.py").read_text()
-    # The page gets the placeholder lines and nothing else from the module.
-    assert "from xoxd_search.brand import PAGE_STRINGS as XOXD_PAGE_STRINGS" in webapp
-    assert webapp.count("xoxd_search.brand") == 1 and "xoxd_search import brand" not in webapp
-    assert not set(UNWIRED) & set(brand.PAGE_STRINGS)
-    settings = (ROOT / "third_party/searxng/searx/settings.yml").read_text()
+def test_no_motto_is_rendered():
+    assert "MOTTO" not in brand.PAGE_STRINGS
+    for path in TEMPLATES.rglob("*.html"):
+        assert "MOTTO" not in path.read_text(), path.name
+
+
+def test_templates_use_only_page_strings():
+    settings = (SEARX / "settings.yml").read_text()
     assert "xoxd_search" not in settings
     for path in TEMPLATES.rglob("*.html"):
         for name in re.findall(r"xoxd_brand\.(\w+)", path.read_text()):
             assert name in brand.PAGE_STRINGS, (path.name, name)
 
 
-def test_each_placeholder_line_is_rendered_where_it_belongs():
-    info = (TEMPLATES / "info.html").read_text()
-    assert "{% if active_pagename == 'about' -%}" in info and "{{ xoxd_brand.STORAGE_NOTE }}" in info
+def test_engines_notice_counts_the_engines_above_the_results():
     results = (TEMPLATES / "results.html").read_text()
     notice = results[results.index("{%- if unresponsive_engines %}") :]
     notice = notice[: notice.index("{%- endif %}")]
-    assert "xoxd_brand.ENGINES_NOTICE" in notice and "unresponsive_engines|map('first')|unique|join(', ')" in notice
-    # Above the first result, inside the result list.
+    assert "{{- xoxd_engines_notice -}}" in notice
     assert results.index('<div id="urls"') < results.index("xoxd-engines-notice") < results.index("{% for result in results %}")
+    webapp = (SEARX / "webapp.py").read_text()
+    assert "len({e.engine for e in result_container.unresponsive_engines})" in webapp
+    assert "len({e.name for e in search_query.engineref_list})" in webapp
+
+
+def test_footer_note_is_on_every_page():
+    base = (TEMPLATES / "base.html").read_text()
+    footer = base[base.index("<footer>") : base.index("</footer>")]
+    assert '<p class="xoxd-footer-note">{{ xoxd_brand.FOOTER }}</p>' in footer
+
+
+def test_placeholder_lines_render_where_they_belong():
+    info = (TEMPLATES / "info.html").read_text()
+    # After the page text, so the About page opens with her line.
+    assert info.index("active_page.html") < info.index("{{ xoxd_brand.STORAGE_NOTE }}")
+    assert "{% if active_pagename == 'about' -%}" in info
     for name in ("simple_search.html", "search.html"):
         assert 'data-text="{{ xoxd_brand.BUSY_LINE }}"' in (TEMPLATES / name).read_text(), name
 
 
 def test_placeholder_lines_make_no_retention_or_sharing_claim():
-    for name, value in brand.PAGE_STRINGS.items():
-        low = value.lower()
+    for name in brand.DRAFTS:
+        low = STRINGS[name].lower()
         for claim in ("hour", "minute", "second", "day", "delete", "never", "no stor", "not stor", "third", "share", "log"):
             assert claim not in low, (name, claim)
     assert "coming" in brand.STORAGE_NOTE
@@ -84,6 +130,12 @@ PROMISES = {
 }
 
 
+def _first_paragraph(text: str) -> str:
+    """The first paragraph after the heading, with Jinja comments removed."""
+    body = re.sub(r"\{#.*?#\}\n?", "", text.split("\n", 1)[1])
+    return body.strip().split("\n\n", 1)[0]
+
+
 def test_about_pages_carry_no_storage_or_sharing_promise_in_any_locale():
     shipped = sorted(p.parent.name for p in INFOPAGE.glob("*/about.md"))
     assert shipped == sorted(PROMISES)
@@ -93,3 +145,21 @@ def test_about_pages_carry_no_storage_or_sharing_promise_in_any_locale():
             assert phrase not in text, (locale, phrase)
         # The page still renders: its links and settings calls are intact.
         assert "'preferences')}}" in text and "{{get_setting('brand.public_instances')}}" in text
+
+
+def test_every_about_page_opens_with_the_one_line():
+    assert _first_paragraph((INFOPAGE / "en/about.md").read_text()) == brand.ABOUT
+    for locale in PROMISES:
+        text = (INFOPAGE / locale / "about.md").read_text()
+        first = _first_paragraph(text)
+        assert "\n" not in first and first.startswith("Great Falls Metasearch") and "xoxd.ai" in first, locale
+        if locale != "en":
+            assert "{# DRAFT: model translation" in text, locale
+
+
+def test_it_and_fa_ir_link_sentences_are_whole():
+    it = (INFOPAGE / "it/about.md").read_text()
+    assert "altri\n{{link('motori di ricerca', 'preferences')}}." in it
+    assert "ricerca.  {{link(" not in it
+    fa = (INFOPAGE / "fa_IR/about.md").read_text()
+    assert "{{link('موتور جستجوها', 'preferences')}} را جمع می کند.\n" in fa

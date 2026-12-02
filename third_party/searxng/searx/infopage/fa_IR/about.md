@@ -1,8 +1,10 @@
 # درباره SearXNG
 
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch توسط xoxd.ai در لویستون، مین اداره می‌شود.
 
-SearXNG یک [موتور فراجستجو]
- است که نتایج دیگر {{link('موتور جستجوها', 'preferences')}} را جمع می کند
+SearXNG یک [موتور فراجستجو] است که نتایج دیگر
+{{link('موتور جستجوها', 'preferences')}} را جمع می کند.
 
 پروژه SearXNG توسط یک جامعه باز هدایت می شود،  در Matrix به ما بپیوندید اگر
 سؤالی دارید یا فقط می خواهید در مورد SearXNG در [#searxng:matrix.org] چت کنید.

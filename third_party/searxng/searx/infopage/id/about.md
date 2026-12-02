@@ -1,5 +1,8 @@
 # Tentang SearXNG
 
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch dijalankan oleh xoxd.ai di Lewiston, Maine.
+
 SearXNG adalah sebuah [mesin pencari meta], yang mendapatkan hasil dari
 {{link('mesin pencari', 'preferences')}} lainnya.
 

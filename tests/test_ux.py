@@ -48,6 +48,8 @@ def test_busy_script_only_decorates_the_submit():
     # A page restored from the back-forward cache is not left busy.
     assert 'window.addEventListener("pageshow", clear)' in js
     assert "if (event.defaultPrevented) clear();" in js
+    # The sign clears 10 seconds after submit if no page arrived.
+    assert "const SAFETY_MS = 10000;" in js
 
 
 def test_busy_script_loads_on_every_page_and_the_line_is_empty_without_scripts():

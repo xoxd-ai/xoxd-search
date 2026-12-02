@@ -1,5 +1,8 @@
 # A propos de SearXNG
 
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch est géré par xoxd.ai à Lewiston, dans le Maine.
+
 SearXNG est un [Métamoteur] qui agrège les résultats d'autres
 {{link('moteurs de recherche', 'preferences')}}.
 

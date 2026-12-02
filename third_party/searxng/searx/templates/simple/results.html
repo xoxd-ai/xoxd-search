@@ -61,7 +61,7 @@
     <div id="urls" role="main" tabindex="-1">
     {%- if unresponsive_engines %}
     <p id="xoxd-engines-notice" class="xoxd-engines-notice">
-      {{- xoxd_brand.ENGINES_NOTICE }} {{ unresponsive_engines|map('first')|unique|join(', ') -}}
+      {{- xoxd_engines_notice -}}
     </p>
     {%- endif %}
     {% for result in results %}

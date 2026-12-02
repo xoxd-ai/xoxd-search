@@ -112,6 +112,7 @@ pytest_test(
     size = "small",
     src = "test_brand.py",
     data = [
+        "//theme:searxng-xoxd.css",
         "//third_party:searxng_searx",
         "//xoxd_search:files",
     ],
