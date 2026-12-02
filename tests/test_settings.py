@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,10 @@ from xoxd_search.config import Config
 
 ROOT = Path(__file__).absolute().parents[1]
 SETTINGS = ROOT / "third_party/searxng/searx/settings.yml"
+
+# Engines upstream removed before the pin fd29de6c55: reddit in 702f702f9b
+# ("requires authentication now"), podcastindex in f5be39e245.
+REMOVED_UPSTREAM = ("reddit", "podcastindex")
 
 # The env block blahaj's searxng module renders for the Deployment.
 DEPLOYMENT_ENV = {
@@ -50,9 +55,70 @@ def test_empty_env_is_a_working_local_only_config():
     assert cfg.embed_model == "bge-m3-q8_0" and cfg.suggest_enabled
 
 
+def test_typeahead_embedder_is_off_by_default_and_reads_its_env():
+    cfg = Config.from_env(DEPLOYMENT_ENV)
+    assert not cfg.suggest_embedding_enabled and cfg.suggest_embed_url == ""
+    assert cfg.suggest_embed_model == "multilingual-e5-small" and cfg.suggest_embed_dimensions == 384
+
+    on = Config.from_env(
+        {
+            **DEPLOYMENT_ENV,
+            "XOXD_SUGGEST_EMBED_URL": DEPLOYMENT_ENV["XOXD_EMBED_URL"],
+            "XOXD_SUGGEST_EMBED_MODEL": "multilingual-e5-small-q8_0",
+            "XOXD_SUGGEST_EMBED_TIMEOUT": "0.25",
+            "XOXD_SUGGEST_EMBED_PREFIX": "",
+        }
+    )
+    assert on.suggest_embedding_enabled and on.suggest_embed_prefix == ""
+    client = on.suggest_embed_config()
+    assert client.embed_model == "multilingual-e5-small-q8_0" and client.embed_dimensions == 384
+    assert client.embed_timeout == 0.25 and client.embed_url == on.suggest_embed_url
+    # The caller key, CA and TLS name are the main embedder's.
+    assert client.embed_token_file == on.embed_token_file and client.embed_ca_file == on.embed_ca_file
+    # The result cache's own space is unchanged.
+    assert on.embed_model == "bge-m3-q8_0" and on.embed_dimensions == 1024
+
+
+def test_runtime_builds_the_typeahead_embedder_only_when_set(monkeypatch):
+    from xoxd_search import runtime
+
+    for key in list(DEPLOYMENT_ENV) + ["XOXD_SUGGEST_EMBED_URL"]:
+        monkeypatch.delenv(key, raising=False)
+    runtime.reset()
+    try:
+        assert runtime.suggest_embedder() is None
+        assert runtime.suggester().suggest_embedder is None
+        runtime.reset()
+        monkeypatch.setenv("XOXD_SUGGEST_EMBED_URL", "https://models-switch.models.svc:8443/v1/embeddings")
+        small = runtime.suggest_embedder()
+        assert small is not None and small.prefix == "query: "
+        assert small.cfg.embed_model == "multilingual-e5-small" and small.cfg.embed_dimensions == 384
+        assert runtime.suggester().suggest_embedder is small
+        assert runtime.embedder() is None  # the bge-m3 client still needs XOXD_EMBED_URL
+    finally:
+        runtime.reset()
+
+
+def test_every_engine_the_default_settings_name_has_a_module():
+    """reddit and podcastindex left upstream before the pin; no shipped entry may name a missing module."""
+    engines_dir = ROOT / "third_party/searxng/searx/engines"
+    data = yaml.safe_load(SETTINGS.read_text())
+    named = {e["engine"] for e in data["engines"] if "engine" in e}
+    missing = sorted(n for n in named if not (engines_dir / f"{n}.py").is_file())
+    assert not missing, missing
+    for gone in REMOVED_UPSTREAM:
+        assert not (engines_dir / f"{gone}.py").exists()
+        assert gone not in named and gone not in {e["name"] for e in data["engines"]}
+
+
 @pytest.mark.parametrize(
     "env",
     [
+        {"XOXD_SUGGEST_EMBED_DIMENSIONS": "1024"},
+        {"XOXD_SUGGEST_EMBED_URL": "models-switch:8443"},
+        {"XOXD_SUGGEST_EMBED_URL": "https://switch/v1/embeddings", "XOXD_SUGGEST_EMBED_MODEL": "bge-m3-q8_0"},
+        {"XOXD_SUGGEST_EMBED_THRESHOLD": "0"},
+        {"XOXD_SUGGEST_EMBED_TIMEOUT": "0"},
         {"XOXD_EMBED_DIMENSIONS": "384"},
         {"SEARXNG_PG_SEMANTIC_THRESHOLD": "1.5"},
         {"XOXD_EMBED_URL": "models-switch:8443"},
@@ -72,3 +138,33 @@ def test_overlay_templates_render_the_theme_hooks():
     assert '{% include "simple/head_extra.html" ignore missing %}' in base
     assert "xoxd/xoxd.css" in head and "xoxd/xoxd-suggest.js" in head
     assert "googleapis" not in head and "gstatic" not in head
+
+
+def test_preferences_page_offers_the_saved_settings_as_a_link():
+    tpl = ROOT / "third_party/searxng/searx/templates/simple"
+    page = (tpl / "preferences.html").read_text()
+    block = (tpl / "preferences/save_link.html").read_text()
+    head = (tpl / "head_extra.html").read_text()
+    # Above the Save button, outside the tabs, so every tab shows it.
+    include = "{%- include 'simple/preferences/save_link.html' -%}"
+    assert page.index("{{- tabs_close() -}}\n\n    {# footer") < page.index(include)
+    assert page.index(include) < page.index("{%- include 'simple/preferences/footer.html' -%}")
+    # The URL SearXNG restores preferences from, rendered by the server.
+    assert "url_for('preferences', _external=True) -}}?preferences={{- preferences_url_params|e -}}" in block
+    assert "readonly" in block and "<a " not in block
+    # Every visible string goes through gettext, as upstream templates do.
+    assert "{{- _('Save these settings as a link') -}}" in block
+    for msgid in ("Copy", "Copied"):  # upstream msgids, already translated
+        assert f"_('{msgid}')" in block
+    assert not re.search(r">\s*[A-Za-z][^<{]*<", block), "a string outside gettext"
+    # The copy button needs the script, so it starts hidden; the field works without it.
+    assert re.search(r'<button id="xoxd-save-link-copy"[^>]*\bhidden\b', block)
+    assert "{% if endpoint == 'preferences' %}" in head and "xoxd/xoxd-savelink.js" in head
+
+
+def test_save_link_script_only_copies_the_rendered_field():
+    js = (ROOT / "theme/xoxd-savelink.js").read_text()
+    assert 'getElementById("xoxd-save-link")' in js and "navigator.clipboard" in js
+    assert "button.hidden = false" in js and "dataset.copiedText" in js
+    for absent in ("fetch(", "XMLHttpRequest", "document.cookie", "localStorage", "http://", "https://"):
+        assert absent not in js

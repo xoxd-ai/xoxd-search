@@ -347,8 +347,11 @@ class EmbedClient:
         cfg: Config,
         transport: Transport | None = None,
         clock: t.Callable[[], float] = time.monotonic,
+        prefix: str = "",
     ):
         self.cfg = cfg
+        # Put before the text on the wire (an E5 task prefix). Empty for bge-m3.
+        self.prefix = prefix
         self._transport = transport or _https_transport(cfg.embed_ca_file, cfg.embed_tls_server_name)
         self._clock = clock
         self._token: str | None = None
@@ -398,7 +401,7 @@ class EmbedClient:
         text = normalize_query(text)
         if not text:
             return None
-        body = json.dumps({"model": self.cfg.embed_model, "input": [text]}).encode()
+        body = json.dumps({"model": self.cfg.embed_model, "input": [self.prefix + text]}).encode()
         headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
         try:
             token = self._bearer()

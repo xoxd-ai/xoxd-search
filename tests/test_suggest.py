@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -96,6 +97,71 @@ def test_neighbours_come_last_and_only_from_four_characters():
     assert s.suggest("asy", "en") == []  # under four characters: no embedding call
     gw = s.embedder._transport
     assert [r[1]["input"] for r in gw.requests] == [["async rust"]]
+
+
+SMALL_URL = "https://models-switch.models.svc:8443/v1/embeddings?space=suggest"
+
+
+def seed_small(db, query, hits, svec, vec=None):
+    """Cache ``query`` with a vector in the typeahead's small space."""
+    seed(db, query, hits, vec=vec)
+    row = db.rows[cache.SearchParams(query, "general", "en", 1, 0).key]
+    row["svec"], row["smodel"] = svec, "multilingual-e5-small"
+
+
+def make_small(db, small_table, big_table=None, **kw):
+    cfg = Config(embed_url=URL if big_table is not None else "", suggest_embed_url=SMALL_URL, **kw)
+    big = EmbedClient(cfg, transport=FakeGateway(big_table)) if big_table is not None else None
+    small = EmbedClient(
+        cfg.suggest_embed_config(), transport=FakeGateway(small_table), prefix=cfg.suggest_embed_prefix
+    )
+    return suggest.Suggester(cfg, pool=db, valkey=askers(db), embedder=big, suggest_embedder=small)
+
+
+def test_small_space_answers_the_neighbours_when_it_is_set():
+    db = FakeDB()
+    # Near in the small space, far in bge-m3: only the small space may offer it.
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384), vec=axis(9))
+    # Near in bge-m3 with no small vector: the small space never offers it.
+    seed(db, "async book", 3, vec=axis(1))
+    small = {"query: async rust": axis(1, dims=384, tilt=0.3, j=2)}
+    big = {"async rust": axis(1, tilt=0.3, j=2)}
+    s = make_small(db, small, big)
+    assert s.suggest("async rust", "en") == ["tokio runtime"]
+    sent = s.suggest_embedder._transport.requests
+    assert [(r[0], r[1]) for r in sent] == [
+        (SMALL_URL, {"model": "multilingual-e5-small", "input": ["query: async rust"]})
+    ]
+    assert s.embedder._transport.requests == []  # bge-m3 is not asked per keystroke
+    assert suggest.SUGGEST_NEIGHBOUR_SQL in db.statements and suggest.NEIGHBOUR_SQL not in db.statements
+
+
+def test_small_space_has_its_own_threshold_and_model_filter():
+    db = FakeDB()
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384))
+    seed_small(db, "old space row", 3, svec=axis(1, dims=384))
+    db.rows[cache.SearchParams("old space row", "general", "en", 1, 0).key]["smodel"] = "some-other-model"
+    table = {"query: async rust": axis(1, dims=384, tilt=0.6, j=2)}  # cosine distance 0.14
+    assert make_small(db, table).suggest("async rust", "en") == []  # default 0.1
+    db.vk.data.clear()
+    assert make_small(db, table, suggest_embed_threshold=0.2).suggest("async rust", "en") == ["tokio runtime"]
+
+
+def test_small_space_refuses_a_vector_of_the_wrong_size():
+    db = FakeDB()
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384))
+    assert make_small(db, {"query: async rust": axis(1)}).suggest("async rust", "en") == []
+
+
+def test_without_the_small_url_the_neighbours_use_bge_m3_as_before():
+    cfg = Config.from_env({"XOXD_EMBED_URL": URL})
+    assert not cfg.suggest_embedding_enabled
+    db = FakeDB()
+    seed(db, "tokio runtime", 3, vec=axis(1))
+    s = make(db, table={"async rust": axis(1, tilt=0.3, j=2)})
+    assert s.suggest_embedder is None
+    assert s.suggest("async rust", "en") == ["tokio runtime"]
+    assert suggest.NEIGHBOUR_SQL in db.statements and suggest.SUGGEST_NEIGHBOUR_SQL not in db.statements
 
 
 def test_upstream_is_merged_between_prefix_and_neighbours():
@@ -292,3 +358,53 @@ def test_counts_without_a_pipeline_or_with_a_broken_one():
 
     assert clients.ClientCounter(BrokenPipe()).counts(["a", "b"]) == [0, 0]
     assert clients.ClientCounter(None).counts(["a"]) == [0]
+
+
+# --- the small embedder down or slow: lexical suggestions only -------------------
+
+
+def test_small_embedder_down_leaves_prefix_matches_and_no_error():
+    db = FakeDB()
+    seed_small(db, "rust async", 3, svec=axis(1, dims=384))
+    seed_small(db, "tokio runtime", 3, svec=axis(1, dims=384))
+    s = make_small(db, {}, big_table={})
+    s.suggest_embedder._transport.fail = True
+    for text in ("rust", "rust a", "rust as", "rust asy"):
+        assert s.suggest(text, "en") == ["rust async"]
+    # Three failures pause the client, so the fourth keystroke sends nothing.
+    assert len(s.suggest_embedder._transport.requests) == 3
+    assert s.suggest_embedder.paused
+    assert s.embedder._transport.requests == []  # never a fallback to bge-m3
+    # A list without its neighbours is not kept, so it is not served after recovery.
+    assert not any(k.startswith("xoxd:suggest:v1:") for k in db.vk.data)
+
+
+class SlowGateway(FakeGateway):
+    """A gateway that answers, but only after ``seconds``, past any deadline."""
+
+    def __init__(self, table, seconds):
+        super().__init__(table)
+        self.seconds = seconds
+
+    def __call__(self, url, body, headers, timeout):
+        time.sleep(self.seconds)
+        return super().__call__(url, body, headers, timeout)
+
+
+def test_slow_small_embedder_is_bounded_and_never_starves_the_prefix_source():
+    db = FakeDB()
+    seed_small(db, "rust async", 3, svec=axis(1, dims=384))
+    s = make_small(db, {}, suggest_embed_timeout=0.1)
+    s.suggest_embedder._transport = SlowGateway({"query: rust": axis(1, dims=384)}, seconds=0.8)
+    # More hung embed calls than the neighbour pool has workers.
+    for _ in range(10):
+        started = time.monotonic()
+        assert s.suggest("rust", "en") == ["rust async"]
+        # The neighbours wait at most the embed deadline plus the SQL margin.
+        assert time.monotonic() - started < 0.1 + suggest.NEIGHBOUR_SQL_MARGIN + 0.25
+    assert not any(k.startswith("xoxd:suggest:v1:") for k in db.vk.data)
+    # Let the hung calls finish before the next test: all four workers must
+    # be free at once to pass the barrier.
+    gate = threading.Barrier(4, timeout=30)
+    for fut in [suggest._NEIGHBOUR_POOL.submit(gate.wait) for _ in range(4)]:
+        fut.result(timeout=30)

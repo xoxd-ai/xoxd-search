@@ -75,23 +75,38 @@ def embedder() -> EmbedClient | None:
         return _STATE["embedder"]
 
 
+def suggest_embedder() -> EmbedClient | None:
+    """The typeahead's small embedder, or ``None`` without XOXD_SUGGEST_EMBED_URL."""
+    cfg = config()
+    with _LOCK:
+        if "suggest_embedder" not in _STATE:
+            _STATE["suggest_embedder"] = (
+                EmbedClient(cfg.suggest_embed_config(), prefix=cfg.suggest_embed_prefix)
+                if cfg.suggest_embedding_enabled
+                else None
+            )
+        return _STATE["suggest_embedder"]
+
+
 def result_cache() -> ResultCache | None:
     cfg = config()
     p = pool()
     if p is None:
         return None
     e = embedder()
+    se = suggest_embedder()
     with _LOCK:
         if _STATE.get("cache") is None:
-            _STATE["cache"] = ResultCache(p, e, cfg)
+            _STATE["cache"] = ResultCache(p, e, cfg, suggest_embedder=se)
         return _STATE["cache"]
 
 
 def suggester(valkey: t.Any = None) -> Suggester:
     p = pool()
     e = embedder()
+    se = suggest_embedder()
     cfg = config()
-    return Suggester(cfg, pool=p, valkey=valkey, embedder=e)
+    return Suggester(cfg, pool=p, valkey=valkey, embedder=e, suggest_embedder=se)
 
 
 def client_counter(valkey: t.Any) -> ClientCounter | None:

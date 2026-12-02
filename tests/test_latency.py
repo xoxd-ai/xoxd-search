@@ -171,6 +171,23 @@ def test_async_store_off_writes_on_the_request_thread():
 # --- overall deadline -----------------------------------------------------------
 
 
+def test_async_store_still_queues_the_typeahead_vector():
+    # Both features after the merge with main: the background write (PR 5) is
+    # the one place that queues the typeahead's small vector (PR 4).
+    cfg = Config(suggest_embed_url=URL, cache_store_async=True)
+    db = FakeDB()
+    small_gw = FakeGateway({"query: rust async": axis(3, dims=384)})
+    small = EmbedClient(cfg.suggest_embed_config(), transport=small_gw, prefix=cfg.suggest_embed_prefix)
+    queued = []
+    rc = cache.ResultCache(db, None, cfg, suggest_embedder=small, background=queued.append)
+    assert rc.store(params(), [{"url": "u"}], None)
+    assert until(lambda: len(queued) == 1)
+    row = db.rows[params().key]
+    assert row["svec"] is None and small_gw.requests == []
+    queued[0]()
+    assert row["svec"] == pytest.approx(axis(3, dims=384)) and row["smodel"] == "multilingual-e5-small"
+
+
 def test_deadline_off_keeps_searxng_timeouts():
     assert Config().engine_timeout(5.0, 0.7) == 5.0
 

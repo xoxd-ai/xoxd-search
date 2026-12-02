@@ -12,6 +12,7 @@ exports_files(glob([
     "searxng/searx/version.py",
     "searxng/searx/webapp.py",
     "searxng/searx/templates/simple/*.html",
+    "searxng/searx/templates/simple/preferences/*.html",
 ]))
 
 filegroup(

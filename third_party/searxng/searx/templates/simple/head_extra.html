@@ -6,3 +6,6 @@
 {% if get_setting('search.autocomplete') %}
 <script defer src="{{ url_for('static', filename='xoxd/xoxd-suggest.js') }}"></script>
 {% endif %}
+{% if endpoint == 'preferences' %}
+<script defer src="{{ url_for('static', filename='xoxd/xoxd-savelink.js') }}"></script>
+{% endif %}

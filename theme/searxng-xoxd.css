@@ -403,3 +403,28 @@ form.xoxd-busy #send_search::after {
 		padding: 0.5rem 0.9rem;
 	}
 }
+
+/* Preferences: "Save these settings as a link", above the Save button. */
+.xoxd-save-link {
+	margin: 1rem 0;
+	padding: 0.75rem;
+	border: var(--default-border-width, 1px) solid var(--color-result-border);
+}
+
+.xoxd-save-link legend {
+	font-family: var(--typo-heading--font-family);
+	color: var(--color-base-font);
+}
+
+.xoxd-save-link-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.xoxd-save-link-row input {
+	flex: 1 1 16rem;
+	min-width: 0;
+	font-size: 0.85rem;
+	color: var(--color-result-url-font);
+}
