@@ -23,7 +23,7 @@ import searx.valkeydb
 from searx.plugins import Plugin, PluginInfo
 
 from xoxd_search import migrate, runtime
-from xoxd_search.cache import SearchParams, restore_results, serialize_results
+from xoxd_search.cache import Fresh, SearchParams, restore_results, serialize_results
 
 if t.TYPE_CHECKING:
     from searx.extended_types import SXNG_Request
@@ -96,8 +96,37 @@ class SXNGPlugin(Plugin):
         if any(getattr(engines.get(name), "paging", False) for name, _ in restored):
             container.paging = True
         search._pg_cache_hit = True  # pylint: disable=protected-access
+        if found.refresh:
+            self._refresh_ahead(cache, params, search.search_query, found.count)
         self.log.debug("PG cache %s hit (%d results)", found.kind, len(found.results))
         return False
+
+    def _refresh_ahead(self, cache, params: SearchParams, search_query, stored_count) -> None:
+        """Ask the engines again in the background for a row near its expiry.
+
+        The visitor's page is already answered from the row. The background
+        search is a plain ``Search``: it runs no plugin hook, so it neither
+        reads the cache nor counts a client. Engine threads copy the request
+        context, so the work starts under a copy of this request's context.
+        A refresh in which an engine did not answer is marked degraded, so the
+        cache keeps a fuller row and stores a thin one for five minutes only."""
+        from flask import copy_current_request_context  # pylint: disable=import-outside-toplevel
+        from searx.search import Search  # pylint: disable=import-outside-toplevel
+
+        @copy_current_request_context
+        def run() -> Fresh:
+            fresh = Search(search_query)
+            container = fresh.search()
+            container.close()
+            return Fresh(
+                serialize_results(container.get_ordered_results()),
+                degraded=bool(container.unresponsive_engines),
+            )
+
+        try:
+            cache.refresh(params, run, stored_count)
+        except Exception as exc:  # pylint: disable=broad-except
+            self.log.info("refresh-ahead not started: %s", exc.__class__.__name__)
 
     def post_search(self, request: "SXNG_Request", search: "SearchWithPlugins") -> None:
         if getattr(search, "_pg_cache_hit", False) or getattr(search, "_xoxd_partial", False):
@@ -114,6 +143,7 @@ class SXNGPlugin(Plugin):
                 getattr(search, "_xoxd_embedding", None),
                 embed_tried=getattr(search, "_xoxd_embed_tried", False),
                 pending=getattr(search, "_xoxd_pending", None),
+                degraded=bool(search.result_container.unresponsive_engines),
             )
         except Exception as exc:  # pylint: disable=broad-except
             self.log.warning("PG cache write error: %s", exc.__class__.__name__)

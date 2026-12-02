@@ -58,7 +58,12 @@
       {%- include 'simple/elements/corrections.html' -%}
     {%- endif -%}
 
-    <div id="urls" role="main">
+    <div id="urls" role="main" tabindex="-1">
+    {%- if unresponsive_engines %}
+    <p id="xoxd-engines-notice" class="xoxd-engines-notice">
+      {{- xoxd_engines_notice -}}
+    </p>
+    {%- endif %}
     {% for result in results %}
         {% if result.open_group and not only_template %}<div class="template_group_{{ result['template']|replace('.html', '') }}">{% endif %}
         {% set index = loop.index %}

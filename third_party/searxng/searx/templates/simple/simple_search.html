@@ -2,16 +2,23 @@
   <div id="search_header">
     <div id="search_view">
       <div class="search_box">
-        <input id="q" name="q" type="text" placeholder="{{ _('Search for...') }}" autocomplete="off" autocapitalize="none" spellcheck="false" autocorrect="off" dir="auto" value="{{ q or '' }}">
+        <input id="q" name="q" type="text" enterkeyhint="search" required placeholder="{{ _('Search for...') }}" autocomplete="off" autocapitalize="none" spellcheck="false" autocorrect="off" dir="auto" value="{{ q or '' }}">
         <button id="clear_search" type="reset" aria-label="{{ _('clear') }}"><span class="hide_if_nojs">{{ icon_big('close') }}</span><span class="show_if_nojs">{{ _('clear') }}</span></button>
         <button id="send_search" type="submit" aria-label="{{ _('search') }}"><span class="hide_if_nojs">{{ icon_big('search') }}</span><span class="show_if_nojs">{{ _('search') }}</span></button>
         <div class="autocomplete hide_if_nojs"><ul></ul></div>
       </div>
+      <p id="xoxd-busy-line" class="xoxd-busy-line" role="status" data-text="{{ xoxd_brand.BUSY_LINE }}"></p>
     </div>
   </div>
-  {% for category in selected_categories %}
-  <input type="hidden" name="category_{{ category }}" value="1" >
-  {% endfor %}
+  {#- Each pill submits the typed text to one category. The search button
+      stays the form's default button, so Enter searches the visitor's own
+      categories: no hidden category field competes with a pill. -#}
+  <p class="search-hint">Paste an image URL to reverse search with TinEye</p>
+  <div class="category-pills">
+    {% for category in ['general', 'images', 'videos', 'music', 'news', 'science', 'it', 'files'] %}
+    <button type="submit" name="categories" value="{{ category }}" class="category-pill">{{ category|capitalize }}</button>
+    {% endfor %}
+  </div>
   <input type="hidden" name="language" value="{{ current_language }}" >
   <input type="hidden" name="time_range" value="{{ time_range }}" >
   <input type="hidden" name="safesearch" value="{{ safesearch }}" >

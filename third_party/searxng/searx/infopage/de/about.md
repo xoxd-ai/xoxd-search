@@ -1,9 +1,10 @@
 # Über SearXNG
 
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch wird von xoxd.ai in Lewiston, Maine, betrieben.
+
 SearXNG ist eine [Metasuchmaschine], welche die Ergebnisse anderer
-{{link('Suchmaschinen', 'preferences')}} sammelt und aufbereitet ohne dabei
-Informationen über seine Benutzer zu sammeln oder an andere Suchmaschinen weiter
-zu geben.
+{{link('Suchmaschinen', 'preferences')}} sammelt und aufbereitet.
 
 Das SearXNG Projekt wird von einer offenen Gemeinschaft entwickelt; wenn Sie
 Fragen haben oder einfach nur über SearXNG plaudern möchten, besuchen Sie uns
@@ -20,8 +21,6 @@ Werden Sie Teil des Projekts und unterstützen Sie SearXNG:
 
 - SearXNG bietet Ihnen vielleicht nicht so personalisierte Ergebnisse wie
   Google, aber es erstellt auch kein Profil über Sie.
-- SearXNG kümmert sich nicht darum, wonach Sie suchen, gibt niemals etwas an
-  Dritte weiter und kann nicht dazu verwendet werden Sie zu kompromittieren.
 - SearXNG ist freie Software, der Code ist zu 100% offen und jeder ist
   willkommen ihn zu verbessern.
 
@@ -55,7 +54,7 @@ SearXNG ist ein Fork der bekannten [searx] [Metasuchmaschine], die durch das
 [Seeks-Projekt] inspiriert wurde (diese beide Projekte werden heute nicht mehr
 aktiv weiterentwickelt).  SearXNG bietet einen grundlegenden Schutz der
 Privatsphäre, indem es die Suchanfragen der Benutzer mit Suchen auf anderen
-Plattformen vermischt ohne dabei Suchdaten zu speichern.  SearXNG kann im
+Plattformen vermischt.  SearXNG kann im
 [WEB-Browser] als weitere oder Standard-Suchmaschine hinzugefügt werden.
 
 Die {{link('Suchmaschinenstatistik', 'stats')}} enthält einige nützliche

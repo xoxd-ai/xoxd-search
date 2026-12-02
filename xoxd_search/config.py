@@ -83,6 +83,10 @@ class Config:
     # waits for its slowest engine's timeout as SearXNG does.
     search_deadline: float = 0.0
 
+    # The last share of a general row's life in which an exact hit also starts
+    # a background search that stores the row anew. 0: no refresh-ahead.
+    refresh_ahead_share: float = 0.25
+
     # Cosine distance (1 - cosine similarity) under which a cached query
     # answers a new one. bge-m3 vectors are unit length.
     semantic_threshold: float = 0.08
@@ -166,6 +170,7 @@ class Config:
             background_backlog=_int(env, "XOXD_BACKGROUND_BACKLOG", cls.background_backlog),
             cache_store_async=_bool(env, "XOXD_CACHE_STORE_ASYNC", cls.cache_store_async),
             search_deadline=_float(env, "XOXD_SEARCH_DEADLINE", cls.search_deadline),
+            refresh_ahead_share=_float(env, "XOXD_REFRESH_AHEAD_SHARE", cls.refresh_ahead_share),
             semantic_threshold=_float(env, "SEARXNG_PG_SEMANTIC_THRESHOLD", cls.semantic_threshold),
             suggest_enabled=_bool(env, "XOXD_SUGGEST_ENABLED", cls.suggest_enabled),
             suggest_min_chars=_int(env, "XOXD_SUGGEST_MIN_CHARS", cls.suggest_min_chars),
@@ -221,6 +226,8 @@ class Config:
             raise ValueError("XOXD_PG_POOL_TIMEOUT, XOXD_EMBED_TIMEOUT and XOXD_SUGGEST_UPSTREAM_TIMEOUT must be positive")
         if self.embed_request_budget < 0 or self.search_deadline < 0:
             raise ValueError("XOXD_EMBED_REQUEST_BUDGET and XOXD_SEARCH_DEADLINE must not be negative")
+        if not 0 <= self.refresh_ahead_share < 1:
+            raise ValueError("XOXD_REFRESH_AHEAD_SHARE must be at least 0 and under 1")
         if self.background_backlog < 1:
             raise ValueError("XOXD_BACKGROUND_BACKLOG must be positive")
         if self.embed_url and not self.embed_url.startswith(("https://", "http://")):

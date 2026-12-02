@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from fakes import FakeDB, FakeGateway, FakeValkey, axis  # noqa: E402
 
+import xoxd_search.brand as brand_mod  # noqa: E402
 import xoxd_search.cache as cache_mod  # noqa: E402
 import xoxd_search.clients as clients_mod  # noqa: E402
 import xoxd_search.migrate as migrate_mod  # noqa: E402
@@ -136,6 +137,7 @@ def test_overlay_sources_compile(tmp_path):
 
 def test_overlay_calls_only_defined_xoxd_names():
     modules = {
+        "xoxd_search.brand": brand_mod,
         "xoxd_search.runtime": runtime_mod,
         "xoxd_search.cache": cache_mod,
         "xoxd_search.suggest": suggest_mod,

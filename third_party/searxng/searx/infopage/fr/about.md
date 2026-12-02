@@ -1,8 +1,10 @@
 # A propos de SearXNG
 
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch est géré par xoxd.ai à Lewiston, dans le Maine.
+
 SearXNG est un [Métamoteur] qui agrège les résultats d'autres
-{{link('moteurs de recherche', 'preferences')}} tout en ne sauvegardant
-aucune informations à propos de ses utilisateurs.
+{{link('moteurs de recherche', 'preferences')}}.
 
 Le projet SearXNG est maintenu par une communauté ouverte.
 Rejoignez-nous sur Matrix si vous avez des questions ou simplement pour
@@ -21,9 +23,6 @@ Aidez-nous à rendre SearXNG meilleur.
 
 - SearXNG ne vous fournira pas de résultats aussi personnalisés que
   Google, mais il ne générera pas non plus de suivi sur vous.
-- SearXNG ne se soucis pas des recherches que vous faites, ne partage
-  aucune information avec des tiers et ne peut pas être utilisé contre
-  vous.
 - SearXNG est un logiciel libre. Son code source est 100% ouvert et tout
   le mode est encouragé à l'améliorer.
 
@@ -54,8 +53,7 @@ vous ne pouvez pas ajouter un moteur de recherche, veuillez :
 
 SearXNG est une reprise logicielle du projet [searx] [Métamoteur],
 lui-même inspiré du [projet Seeks]. Il assure la confidentialité en
-mélangeant vos recherches vers d'autres plateformes sans stocker aucune
-données de recherche. SearXNG peut être ajouté à la barre de recherche
+mélangeant vos recherches vers d'autres plateformes. SearXNG peut être ajouté à la barre de recherche
 de votre navigateur et même être utilisé comme moteur de recherche par
 défaut.
 

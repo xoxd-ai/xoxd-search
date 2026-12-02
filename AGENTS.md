@@ -23,7 +23,7 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 | `third_party/searxng.upstream.sha256` | The sha256 of every pristine upstream file |
 | `third_party/xoxd_theme/` | xoxd-theme `4161de6`: tokens, faces and fonts, byte for byte |
 | `xoxd_search/` | Result cache, embedding client, typeahead and migrations. It imports nothing from `searx` |
-| `theme/` | The SearXNG mapping onto the xoxd tokens, the typeahead script and the save-link script |
+| `theme/` | The SearXNG mapping onto the xoxd tokens and the typeahead, busy sign and save-link scripts |
 | `docs/design/` | Design notes with open questions for Jess. No code follows from them until she answers |
 | `image/` | The rules_oci image |
 | `tests/` | pytest, one Bazel `py_test` per file, and `//tests:smoke_test` |
@@ -84,6 +84,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_CACHE_STORE_ASYNC` | Store results off the request thread, default `false` |
 | `XOXD_SEARCH_DEADLINE` | Seconds from search start, cache lookup included, after which the page answers with the engines that answered. Default 0: off. Late engines are dropped, as on an engine timeout |
 | `XOXD_BACKGROUND_BACKLOG` | Background embeds or stores held per process, default 32. Past it the work is skipped |
+| `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
 `GRANIAN_BACKPRESSURE=16` (`image/BUILD.bazel`, `//tests:image_test`). A
@@ -100,9 +101,25 @@ bounded by the resolver's own timeout. Each thread keeps one keep-alive
 connection to the switch and sends `Host: models.xoxd.ai`
 (`XOXD_EMBED_TLS_SERVER_NAME`).
 
-`xoxd_search/brand.py` holds DRAFT display name, motto and about text for
-Jess's edit (TIN-8889 `a265257f`). Nothing renders them until a change wires
-them in after her edit.
+`xoxd_search/brand.py` holds Jess's wording from TIN-8889 `edc04c4a`: the name
+"Great Falls Metasearch" with the credit "courtesy of xoxd.ai", no motto, the
+engines notice "{n} of {total} search engines did not answer.", the About line
+and the footer line on Modal Labs and GCP. The tab title and the wordmark show
+the name, whatever the deploy's `instance_name` says. Two lines stay DRAFT
+placeholders (TIN-8889 `e280c60f`): the storage note after the About text and
+the busy line. Neither states what the service keeps.
+
+## Search page
+
+- The busy sign is `theme/xoxd-busy.js` and the `.xoxd-busy` rules. It only
+  decorates the submit: one page comes back, after the last engine. It makes
+  no request, never cancels the submit and shows no spinner under
+  `prefers-reduced-motion`. Without scripts the form is a plain submit.
+- The About pages in `searx/infopage/*/about.md` are overlay files. Each opens
+  with the line "Great Falls Metasearch is run by xoxd.ai in Lewiston, Maine."
+  The five non-English lines are model drafts, marked by a Jinja comment. The
+  upstream promises of no stored search data and no third-party sharing are
+  removed in every shipped locale. `//tests:brand_test` holds them out.
 
 ## Typeahead embedder
 
@@ -157,6 +174,13 @@ side: every engine the default settings name has a module.
 
 ## Cache schema rollout and rollback
 
+0004 adds `time_range` and `engines`, both text with an empty default. The
+exact key hashes the time range and the sorted engine list, and the semantic
+lookup matches both columns. A search with a time range or its own engines is
+never answered by a row stored without them. The key of every live row changes
+with this image, so the cache starts cold and refills within the hour. An image
+from before 0004 writes empty values and runs against the table unchanged.
+
 0003 adds two nullable columns and one index. An image from before 0003 runs
 against the table unchanged, so a rollback needs no schema step.
 
@@ -170,16 +194,24 @@ images cannot share the table:
 - A rollback to the old image does not undo 0002. Applied migrations are never
   edited, and the old image has no runner. Before a rollback, either restore
   the cache database from its last CNPG backup taken before 0002, or apply a
-  reviewed `0003` that drops the `halfvec(1024)` column and its HNSW index and
+  reviewed new migration that drops the `halfvec(1024)` column and its HNSW index and
   adds `query_embedding vector(384)` back. The cache rows expire within 24
   hours, so dropping the table and letting the old image rebuild it is also
   safe.
 
 ## Unproven here
 
+- Refresh-ahead has not run in a live app. `pg_cache._refresh_ahead` starts a
+  plain `Search` on a background thread under a copy of the request context.
+  The tests cover the cache side on `FakeDB` only. Each process refreshes a
+  key once at a time, so two workers or two pods can each refresh the same
+  row. A refresh in which an engine did not answer and that has fewer results
+  than the row leaves the row. A refresh that returns nothing, fails or is
+  kept out so pauses that key's refreshes for 300 seconds in that process. A
+  search in which an engine did not answer is stored for 300 seconds at most.
 - The SQL in `xoxd_search/migrations/` has not run against PostgreSQL with
   pgvector: `halfvec`, `halfvec_cosine_ops`, HNSW, the `ESCAPE` clause and
-  `SET hnsw.iterative_scan`. That includes 0003. Every cache and suggest test runs on `FakeDB`.
+  `SET hnsw.iterative_scan`. That includes 0003 and 0004. Every cache and suggest test runs on `FakeDB`.
   The proof is a pgvector-backed test on the GF cell.
 - No test boots `searx.webapp`. `//tests:version_test` proves `searx.version`
   imports without git; the full app import needs the image's venv.

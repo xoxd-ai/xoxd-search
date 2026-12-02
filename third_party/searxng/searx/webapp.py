@@ -113,6 +113,7 @@ from searx.locales import (
 # renaming names from searx imports ...
 from searx.autocomplete import search_autocomplete, backends as autocomplete_backends
 from xoxd_search import runtime as xoxd_runtime
+from xoxd_search.brand import PAGE_STRINGS as XOXD_PAGE_STRINGS, engines_notice as xoxd_engines_notice
 from xoxd_search.suggest import opensearch_reply as xoxd_opensearch_reply
 from searx import favicons
 
@@ -177,6 +178,9 @@ def _get_locale_rfc5646(locale):
     This function returns a locale without the subtag.
     """
     parts = locale.split('-')
+    if len(parts) == 1:
+        # A bare language is its own tag: "en", not "en-EN".
+        return parts[0].lower()
     return parts[0].lower() + '-' + parts[-1].upper()
 
 
@@ -420,11 +424,15 @@ def render(template_name: str, **kwargs):
 
     # values from settings
     kwargs['search_formats'] = [x for x in settings['search']['formats'] if x != 'html']
-    kwargs['instance_name'] = get_setting('general.instance_name')
+    # The tab title and the wordmark show Jess's name (TIN-8889 edc04c4a),
+    # whatever the deploy's settings call the instance.
+    kwargs['instance_name'] = XOXD_PAGE_STRINGS['DISPLAY_NAME']
     kwargs['searxng_version'] = VERSION_STRING
     kwargs['searxng_git_url'] = GIT_URL
     kwargs['enable_metrics'] = get_setting('general.enable_metrics')
     kwargs['get_setting'] = get_setting
+    # The brand lines a template may render (xoxd_search/brand.py PAGE_STRINGS).
+    kwargs['xoxd_brand'] = XOXD_PAGE_STRINGS
     kwargs['get_pretty_url'] = get_pretty_url
 
     # values from settings: donation_url
@@ -780,6 +788,10 @@ def search():
         unresponsive_engines = webutils.get_translated_errors(
             result_container.unresponsive_engines
         ),
+        xoxd_engines_notice = xoxd_engines_notice(
+            len({e.engine for e in result_container.unresponsive_engines}),
+            len({e.name for e in search_query.engineref_list}),
+        ) if result_container.unresponsive_engines else '',
         current_locale = sxng_request.preferences.get_value("locale"),
         current_language = selected_locale,
         search_language = match_locale(

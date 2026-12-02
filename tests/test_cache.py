@@ -48,8 +48,96 @@ def test_cache_key_is_the_overlay_key_so_live_rows_still_match():
     assert cache.cache_key("q", "general", "en", 1, 0) != cache.cache_key("q", "general", "en", 1, 2)
 
 
+def test_cache_key_holds_the_time_range_and_the_sorted_engine_list():
+    plain = cache.cache_key("q", "general", "en", 1, 0)
+    assert cache.cache_key("q", "general", "en", 1, 0, "", ()) == plain
+    assert cache.cache_key("q", "general", "en", 1, 0, "week") != plain
+    assert cache.cache_key("q", "general", "en", 1, 0, "", ["ddg"]) != plain
+    assert cache.cache_key("q", "general", "en", 1, 0, "", ["b", "a"]) == cache.cache_key(
+        "q", "general", "en", 1, 0, "", ["a", "b", "a"]
+    )
+    assert cache.SearchParams("q", "general", "en", 1, 0, None, ("b", "a")).engines == ("a", "b")
+
+
+class _Ref:
+    def __init__(self, name, category="general"):
+        self.name = name
+        self.category = category
+
+
+class _SQ:
+    def __init__(self, time_range=None, engines=("bing", "duckduckgo")):
+        self.query = "rust async"
+        self.engineref_list = [_Ref(e) for e in engines]
+        self.categories = sorted({r.category for r in self.engineref_list})
+        self.lang = "en"
+        self.pageno = 1
+        self.safesearch = 0
+        self.time_range = time_range
+
+
+def test_from_search_query_reads_the_time_range_and_the_engines():
+    p = cache.SearchParams.from_search_query(_SQ("month", ("duckduckgo", "bing", "bing")))
+    assert p.time_range == "month" and p.engines == ("bing", "duckduckgo")
+    assert cache.SearchParams.from_search_query(_SQ()).time_range == ""
+
+
+def test_a_time_range_or_custom_engine_search_never_answers_an_unfiltered_one():
+    db = FakeDB()
+    emb, _, cfg = client({"rust async": axis(1)})
+    rc = cache.ResultCache(db, emb, cfg)
+    plain = cache.SearchParams.from_search_query(_SQ())
+    dated = cache.SearchParams.from_search_query(_SQ("day"))
+    custom = cache.SearchParams.from_search_query(_SQ(engines=("wikipedia",)))
+    for p, tag in ((dated, "dated"), (custom, "custom")):
+        found = rc.lookup(p)
+        assert found.kind == "miss"
+        assert rc.store(p, [{"url": f"https://{tag}.test", "title": tag}], found.embedding)
+    assert len({plain.key, dated.key, custom.key}) == 3
+    # Same text, same vector: neither the exact key nor the neighbour answers.
+    found = rc.lookup(plain)
+    assert found.kind == "miss" and found.results is None
+    assert rc.store(plain, [{"url": "https://plain.test", "title": "plain"}], found.embedding)
+    # And the unfiltered row answers neither filtered search.
+    assert rc.lookup(dated).results == [{"url": "https://dated.test", "title": "dated"}]
+    assert rc.lookup(custom).results == [{"url": "https://custom.test", "title": "custom"}]
+    week = cache.SearchParams.from_search_query(_SQ("week"))
+    assert rc.lookup(week).kind == "miss"
+    assert db.rows[dated.key]["time_range"] == "day"
+    assert db.rows[custom.key]["engines"] == "wikipedia"
+
+
+def test_a_degraded_search_lives_five_minutes():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    q = params(q="science thing", cats="science")
+    n = params(q="news thing", cats="news")
+    assert rc.store(p, [{"url": "https://r.test", "title": "r"}], None, degraded=True)
+    assert rc.store(q, [{"url": "https://s.test", "title": "s"}], None, degraded=True)
+    assert rc.store(n, [{"url": "https://n.test", "title": "n"}], None, degraded=True)
+    assert cache.DEGRADED_TTL == 300
+    assert db.rows[p.key]["ttl"] == 300 and db.rows[q.key]["ttl"] == 300 and db.rows[n.key]["ttl"] == 300
+    assert rc.store(p, [{"url": "https://r.test", "title": "r"}], None)
+    assert db.rows[p.key]["ttl"] == 3600
+
+
+def test_a_degraded_search_stored_off_the_request_thread_lives_five_minutes():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config(cache_store_async=True))
+    p = params()
+    assert rc.store(p, [{"url": "https://r.test", "title": "r"}], None, degraded=True)
+    deadline = time.monotonic() + 5
+    while p.key not in db.rows and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert db.rows[p.key]["ttl"] == 300
+
+
 def test_ttl_takes_the_longest_category():
-    assert cache.ttl_for("general") == 300
+    # Jess, TIN-8889 b4e1ce74: general one hour, news 300 seconds.
+    assert cache.ttl_for("general") == 3600
+    assert cache.ttl_for("news") == 300
+    assert cache.ttl_for("general,news") == 300
     assert cache.ttl_for("general,science") == 86400
     assert cache.ttl_for("") == cache.DEFAULT_TTL
     assert cache.ttl_for("unknown") == cache.DEFAULT_TTL
@@ -120,7 +208,7 @@ def test_miss_then_store_then_exact_hit_counts_the_hit():
     assert first.kind == "miss" and first.results is None and first.embedding is not None
     assert rc.store(p, [{"url": "https://r.test", "title": "r"}], first.embedding)
     row = db.rows[p.key]
-    assert row["model"] == "bge-m3-q8_0" and len(row["vec"]) == 1024 and row["ttl"] == 300
+    assert row["model"] == "bge-m3-q8_0" and len(row["vec"]) == 1024 and row["ttl"] == 3600
     again = rc.lookup(p)
     assert again.kind == "exact" and again.results == [{"url": "https://r.test", "title": "r"}]
     assert db.rows[p.key]["hits"] == 1
@@ -196,7 +284,7 @@ def test_sql_uses_halfvec_cosine_and_no_384_vector():
 
 def test_migration_files_move_to_bge_m3_halfvec_hnsw():
     migs = migrate.load()
-    assert [m.version for m in migs] == [1, 2, 3]
+    assert [m.version for m in migs] == [1, 2, 3, 4]
     # Check the statements, not the comment that explains the old column.
     m2 = re.sub(r"--[^\n]*", "", migs[1].sql)
     assert "DROP COLUMN IF EXISTS query_embedding" in m2
@@ -214,10 +302,20 @@ def test_migration_3_adds_the_typeahead_space_and_leaves_the_bge_m3_key():
     assert "query_embedding" not in m3 and "DROP" not in m3
 
 
+def test_migration_4_adds_the_time_range_and_engine_filters():
+    m4 = re.sub(r"--[^\n]*", "", migrate.load()[3].sql)
+    assert "ADD COLUMN time_range TEXT NOT NULL DEFAULT ''" in m4
+    assert "ADD COLUMN engines TEXT NOT NULL DEFAULT ''" in m4
+    assert "DROP" not in m4
+    assert "time_range = %(time_range)s" in cache.SEMANTIC_SQL
+    assert "engines = %(engines)s" in cache.SEMANTIC_SQL
+
+
 # The sha256 of each merged migration. An applied file is never edited.
 MERGED_MIGRATIONS = {
     1: "41f679d58dc11ca3f21af845faf609396453af568f9e4f473b011db47610b3be",
     2: "28138a355882f759e14375fa4f944dd6423782dfd3e5101fb47c6365c340166b",
+    3: "5a32ba13ed64fa12f5b5b5291291297c2bc4a64158a57ae2784f898008c0f8bc",
 }
 
 
@@ -272,10 +370,10 @@ def test_typeahead_vector_failures_and_backlog_never_fail_a_store():
 def test_migrate_applies_once_under_the_lock_and_refuses_an_edited_file():
     db = FakeDB()
     with db.connection() as conn:
-        assert migrate.apply(conn) == [1, 2, 3]
+        assert migrate.apply(conn) == [1, 2, 3, 4]
         assert migrate.apply(conn) == []
     assert db.locks == ["lock", "unlock", "lock", "unlock"]
-    assert set(db.ledger) == {1, 2, 3}
+    assert set(db.ledger) == {1, 2, 3, 4}
 
     edited = [migrate.Migration(m.version, m.name, m.sql + "\n-- edit") for m in migrate.load()]
     with db.connection() as conn, pytest.raises(migrate.MigrationError):
@@ -699,3 +797,180 @@ def test_pause_counters_are_exact_under_threads():
     for th in threads:
         th.join()
     assert emb._failures == 1600
+
+
+# --- refresh-ahead ---------------------------------------------------------------
+
+
+def _stored(db, p, rc, remaining):
+    assert rc.store(p, [{"url": "https://old.test", "title": "old"}], None, embed_tried=True)
+    db.rows[p.key]["remaining"] = remaining
+
+
+def _wait_idle(rc):
+    deadline = time.monotonic() + 5
+    while rc._refreshes.held and time.monotonic() < deadline:  # pylint: disable=protected-access
+        time.sleep(0.01)
+    assert rc._refreshes.held == 0  # pylint: disable=protected-access
+
+
+def test_refresh_is_due_only_for_general_rows_in_their_last_quarter():
+    assert cache.refresh_due("general", 899, 0.25)
+    assert not cache.refresh_due("general", 900, 0.25)
+    assert not cache.refresh_due("general", 10, 0)
+    assert not cache.refresh_due("general", None, 0.25)
+    assert not cache.refresh_due("news", 10, 0.25)
+    assert not cache.refresh_due("general,news", 10, 0.25)
+    assert not cache.refresh_due("science", 10, 0.25)
+    assert not cache.refresh_due("", 10, 0.25)
+
+
+def test_exact_hit_near_expiry_asks_for_a_refresh_and_still_answers():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    _stored(db, p, rc, 3000)
+    young = rc.lookup(p)
+    assert young.kind == "exact" and not young.refresh
+    db.rows[p.key]["remaining"] = 120
+    old = rc.lookup(p)
+    assert old.kind == "exact" and old.refresh
+    assert old.results == [{"url": "https://old.test", "title": "old"}]
+
+
+def test_news_row_near_expiry_asks_for_no_refresh():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params(cats="news")
+    _stored(db, p, rc, 5)
+    assert db.rows[p.key]["ttl"] == 300
+    assert not rc.lookup(p).refresh
+
+
+def test_refresh_ahead_share_zero_turns_it_off():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config(refresh_ahead_share=0.0))
+    p = params()
+    _stored(db, p, rc, 5)
+    assert not rc.lookup(p).refresh
+
+
+def test_refresh_stores_the_new_results_and_keeps_the_vector():
+    db = FakeDB()
+    emb, gw, cfg = client({"rust async": axis(1)})
+    rc = cache.ResultCache(db, emb, cfg)
+    p = params()
+    first = rc.lookup(p)
+    assert rc.store(p, [{"url": "https://old.test", "title": "old"}], first.embedding)
+    calls = len(gw.requests)
+    assert rc.refresh(p, lambda: [{"url": "https://new.test", "title": "new"}])
+    _wait_idle(rc)
+    row = db.rows[p.key]
+    assert row["results"] == [{"url": "https://new.test", "title": "new"}]
+    assert row["vec"] is not None and row["remaining"] == 3600
+    assert len(gw.requests) == calls  # a refresh embeds nothing
+
+
+def test_refresh_with_no_results_or_an_error_leaves_the_row():
+    db = FakeDB()
+    now = [0.0]
+    rc = cache.ResultCache(db, None, Config(), clock=lambda: now[0])
+    p = params()
+    _stored(db, p, rc, 60)
+
+    def boom():
+        raise RuntimeError("engines down")
+
+    assert rc.refresh(p, lambda: [])
+    _wait_idle(rc)
+    now[0] += cache.REFRESH_COOLDOWN
+    assert rc.refresh(p, boom)
+    _wait_idle(rc)
+    row = db.rows[p.key]
+    assert row["results"] == [{"url": "https://old.test", "title": "old"}] and row["remaining"] == 60
+
+
+def test_a_degraded_refresh_with_fewer_results_keeps_the_old_row():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    old = [{"url": f"https://old{i}.test", "title": f"old{i}"} for i in range(3)]
+    assert rc.store(p, old, None, embed_tried=True)
+    db.rows[p.key]["remaining"] = 60
+    found = rc.lookup(p)
+    assert found.count == 3
+    thin = [{"url": "https://thin.test", "title": "thin"}]
+    assert rc.refresh(p, lambda: cache.Fresh(thin, degraded=True), found.count)
+    _wait_idle(rc)
+    assert db.rows[p.key]["results"] == old and db.rows[p.key]["remaining"] == 60
+
+
+def test_a_degraded_refresh_with_as_many_results_stores_for_five_minutes():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    old = [{"url": f"https://old{i}.test", "title": f"old{i}"} for i in range(2)]
+    assert rc.store(p, old, None, embed_tried=True)
+    new = [{"url": f"https://new{i}.test", "title": f"new{i}"} for i in range(2)]
+    assert rc.refresh(p, lambda: cache.Fresh(new, degraded=True), 2)
+    _wait_idle(rc)
+    assert db.rows[p.key]["results"] == new and db.rows[p.key]["ttl"] == 300
+
+
+def test_a_refresh_that_brings_nothing_starts_a_five_minute_cooldown():
+    db = FakeDB()
+    now = [1000.0]
+    rc = cache.ResultCache(db, None, Config(), clock=lambda: now[0])
+    p = params()
+    _stored(db, p, rc, 60)
+    assert cache.REFRESH_COOLDOWN == 300
+
+    def boom():
+        raise RuntimeError("engines down")
+
+    for failing in (lambda: [], boom, lambda: cache.Fresh([], degraded=True)):
+        assert rc.refresh(p, failing)
+        _wait_idle(rc)
+        assert not rc.refresh(p, lambda: [{"url": "https://new.test", "title": "new"}])
+        now[0] += 299
+        assert not rc.refresh(p, lambda: [{"url": "https://new.test", "title": "new"}])
+        now[0] += 1
+    # Past the cooldown a refresh runs again, and a good one starts none.
+    other = params(q="other")
+    assert rc.refresh(other, lambda: [])  # another key has its own cooldown
+    _wait_idle(rc)
+    assert rc.refresh(p, lambda: [{"url": "https://new.test", "title": "new"}])
+    _wait_idle(rc)
+    assert db.rows[p.key]["results"] == [{"url": "https://new.test", "title": "new"}]
+    assert rc.refresh(p, lambda: [{"url": "https://new2.test", "title": "new2"}])
+    _wait_idle(rc)
+    assert not rc.refresh(other, lambda: [])
+
+
+def test_one_refresh_per_key_and_a_bounded_backlog():
+    import threading  # pylint: disable=import-outside-toplevel
+
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    gate = threading.Event()
+    ran = []
+
+    def slow(tag):
+        def run():
+            gate.wait(5)
+            ran.append(tag)
+            return [{"url": f"https://{tag}.test", "title": tag}]
+
+        return run
+
+    p = params()
+    assert rc.refresh(p, slow("a"))
+    assert not rc.refresh(p, slow("a2"))  # the same key is already in flight
+    others = [params(q=f"q{i}") for i in range(cache.REFRESH_BACKLOG + 2)]
+    taken = [rc.refresh(o, slow(f"o{i}")) for i, o in enumerate(others)]
+    assert sum(taken) == cache.REFRESH_BACKLOG - 1  # the cap counts the running one
+    gate.set()
+    _wait_idle(rc)
+    assert "a" in ran and "a2" not in ran
+    assert rc.refresh(p, slow("a3"))  # the key is free again
+    _wait_idle(rc)

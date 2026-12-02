@@ -1,8 +1,10 @@
 # Tentang SearXNG
 
+{# DRAFT: model translation of the English first line (TIN-8889 edc04c4a). #}
+Great Falls Metasearch dijalankan oleh xoxd.ai di Lewiston, Maine.
+
 SearXNG adalah sebuah [mesin pencari meta], yang mendapatkan hasil dari
-{{link('mesin pencari', 'preferences')}} lainnya sambil tidak melacak
-penggunanya.
+{{link('mesin pencari', 'preferences')}} lainnya.
 
 Proyek SearXNG diarahkan oleh sebuah komunitas terbuka, bergabung dengan kami di
 Matrix jika Anda memiliki pertanyaan atau ingin mengobrol tentang SearXNG di
@@ -20,8 +22,6 @@ Buat SearXNG lebih baik.
 
 - SearXNG mungkin tidak menawarkan Anda hasil yang dipersonalisasikan seperti
   Google, tetapi tidak membuat sebuah profil tentang Anda.
-- SearXNG tidak peduli apa yang Anda cari, tidak akan membagikan apa pun dengan
-  pihak ketiga, dan tidak dapat digunakan untuk mengkompromikan Anda.
 - SearXNG adalah perangkat lunak bebas, kodenya 100% terbuka, dan semuanya
   dipersilakan untuk membuatnya lebih baik.
 
@@ -51,8 +51,7 @@ pencari, Anda bisa:
 
 SearXNG adalah sebuah *fork* dari [mesin pencari meta] [searx] yang banyak
 dikenal yang diinspirasi oleh [proyek Seeks].  SearXNG menyediakan privasi dasar
-dengan mencampur kueri Anda dengan pencarian pada *platform* lainnya tanpa
-menyimpan data pencarian.  SearXNG dapat ditambahkan ke bilah pencarian peramban
+dengan mencampur kueri Anda dengan pencarian pada *platform* lainnya.  SearXNG dapat ditambahkan ke bilah pencarian peramban
 Anda; lain lagi, SearXNG dapat diatur sebagai mesin pencarian bawaan.
 
 {{link('Laman statistik', 'stats')}} berisi beberapa statistik penggunaan anonim

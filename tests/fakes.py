@@ -82,7 +82,8 @@ class FakeConn:
             (key,) = params
             row = db.rows.get(key)
             if row and row["live"]:
-                return Result([(json.dumps(row["results"]), row["count"])])
+                # ``remaining`` is the row's seconds to live; a test sets it.
+                return Result([(json.dumps(row["results"]), row["count"], row.get("remaining", row["ttl"]))])
             return Result()
         if sql == cache.HIT_SQL:
             (key,) = params
@@ -101,6 +102,8 @@ class FakeConn:
                     and row["language"] == params["language"]
                     and row["pageno"] == params["pageno"]
                     and row["safesearch"] == params["safesearch"]
+                    and row["time_range"] == params["time_range"]
+                    and row["engines"] == params["engines"]
                 ):
                     cands.append((cosine_distance(row["vec"], vec), key, row))
             cands.sort(key=lambda c: c[0])
@@ -115,6 +118,8 @@ class FakeConn:
                 "language": p["language"],
                 "pageno": p["pageno"],
                 "safesearch": p["safesearch"],
+                "time_range": p["time_range"],
+                "engines": p["engines"],
                 "count": p["count"],
                 "results": json.loads(p["results"]),
                 "svec": old.get("svec"),
@@ -124,6 +129,7 @@ class FakeConn:
                 "ttl": p["ttl"],
                 "hits": old.get("hits", 0),
                 "live": True,
+                "remaining": p["ttl"],
             }
             return Result()
         if sql == cache.VECTOR_SQL:
