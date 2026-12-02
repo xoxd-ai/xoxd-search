@@ -72,6 +72,22 @@ ON CONFLICT (query_hash) DO UPDATE SET
     expires_at = EXCLUDED.expires_at"""
 
 
+# The typeahead's small vector, written after the row exists (migration 0003).
+SUGGEST_INDEX_SQL = """UPDATE searxng_cache
+SET suggest_embedding = %(vec)s::halfvec, suggest_embed_model = %(model)s
+WHERE query_hash = %(key)s"""
+
+# Small-vector writes waiting or running. Past it a write is dropped: the row
+# gets its vector the next time a search stores it.
+SUGGEST_INDEX_BACKLOG = 32
+
+_INDEX_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="xoxd-suggest-index")
+
+
+def _in_background(fn: t.Callable[[], None]) -> None:
+    _INDEX_POOL.submit(fn)
+
+
 @dataclasses.dataclass(frozen=True)
 class SearchParams:
     query: str
@@ -233,17 +249,62 @@ class ResultCache:
     With ``embed_request_budget`` set, the embed runs on a background thread
     and the search waits only the budget for it. A late vector reaches the
     stored row through ``VECTOR_SQL``. With ``cache_store_async`` set, the
-    write runs on a background thread too."""
+    write runs on a background thread too.
+
+    With a typeahead embedder, a stored query also gets its small vector. That
+    write runs off the request path (``background``) and never fails a search."""
 
     EMBED_WORKERS = 4
     STORE_WORKERS = 2
 
-    def __init__(self, pool: t.Any, embedder: EmbedClient | None, cfg: Config):
+    def __init__(
+        self,
+        pool: t.Any,
+        embedder: EmbedClient | None,
+        cfg: Config,
+        suggest_embedder: EmbedClient | None = None,
+        background: t.Callable[[t.Callable[[], None]], None] = _in_background,
+    ):
         self.pool = pool
         self.embedder = embedder
         self.cfg = cfg
         self._embeds = Background(self.EMBED_WORKERS, cfg.background_backlog, "xoxd-embed")
         self._stores = Background(self.STORE_WORKERS, cfg.background_backlog, "xoxd-store")
+        self.suggest_embedder = suggest_embedder
+        self._background = background
+        self._index_lock = threading.Lock()
+        self._indexing = 0
+
+    def _index_for_suggest(self, params: SearchParams) -> None:
+        """Queue the small-space vector of a stored query."""
+        if self.suggest_embedder is None:
+            return
+        with self._index_lock:
+            if self._indexing >= SUGGEST_INDEX_BACKLOG:
+                return
+            self._indexing += 1
+
+        def run() -> None:
+            try:
+                vec = self.suggest_embedder.embed(params.query)
+                if vec is None:
+                    return
+                with self.pool.connection() as conn:
+                    conn.execute(
+                        SUGGEST_INDEX_SQL,
+                        {"vec": vector_literal(vec), "model": self.cfg.suggest_embed_model, "key": params.key},
+                    )
+            except Exception as exc:  # pylint: disable=broad-except
+                log.info("typeahead vector not stored: %s", exc.__class__.__name__)
+            finally:
+                with self._index_lock:
+                    self._indexing -= 1
+
+        try:
+            self._background(run)
+        except Exception:  # pylint: disable=broad-except
+            with self._index_lock:
+                self._indexing -= 1
 
     def _exact(self, params: SearchParams) -> list[dict[str, t.Any]] | None:
         with self.pool.connection() as conn:
@@ -393,6 +454,7 @@ class ResultCache:
                 raise
             log.warning("PG cache pool busy; results not stored")
             return False
+        self._index_for_suggest(params)
         return True
 
 

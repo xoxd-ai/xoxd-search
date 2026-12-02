@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Typeahead from cached queries, their bge-m3 neighbours and SearXNG autocomplete.
+"""Typeahead from cached queries, their vector neighbours and SearXNG autocomplete.
 
 ``GET /suggest?q=`` answers from three sources, in this order:
 
 1. cached queries that start with the typed text, most hit first;
 2. SearXNG's own autocomplete backend (only when the caller asks for it, as
    ``/autocompleter`` does; ``/suggest`` stays local and fast);
-3. cached queries whose bge-m3 vector is near the typed text.
+3. cached queries whose vector is near the typed text.
+
+The neighbours come from one of two spaces. With ``XOXD_SUGGEST_EMBED_URL``
+set they come from the typeahead's own small space (``suggest_embedding``,
+384 dimensions, migration 0003). Unset, they come from the result cache's
+bge-m3 space, as before. The two are never mixed in one answer.
 
 A cached query is offered only after ``suggest_min_hits`` different clients
 searched that exact text (``xoxd_search.clients``). One client repeating a
@@ -23,6 +28,7 @@ import concurrent.futures
 import hashlib
 import json
 import logging
+import time
 import typing as t
 
 from .clients import ClientCounter
@@ -52,12 +58,31 @@ NEIGHBOUR_SQL = """SELECT query, distance FROM (
 WHERE distance < %(threshold)s
 ORDER BY distance"""
 
+# The same query over the typeahead's own column and model (migration 0003).
+SUGGEST_NEIGHBOUR_SQL = """SELECT query, distance FROM (
+    SELECT query, hit_count, suggest_embedding <=> %(vec)s::halfvec AS distance
+    FROM searxng_cache
+    WHERE suggest_embedding IS NOT NULL
+      AND suggest_embed_model = %(model)s
+      AND safesearch >= %(safesearch)s
+    ORDER BY suggest_embedding <=> %(vec)s::halfvec
+    LIMIT 32
+) AS near
+WHERE distance < %(threshold)s
+ORDER BY distance"""
+
 # Candidates fetched per source before the distinct-client filter.
 CANDIDATE_FACTOR = 4
 
 UpstreamFn = t.Callable[[str, str], list[str]]
 
 _POOL = concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="xoxd-suggest")
+# The neighbour source runs in a pool of its own. A slow or hung embedder then
+# holds only these workers, and the prefix and upstream sources keep theirs.
+_NEIGHBOUR_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="xoxd-suggest-near")
+
+# Seconds the neighbour SQL may take after the embed call's own deadline.
+NEIGHBOUR_SQL_MARGIN = 0.2
 
 
 def like_prefix(text: str) -> str:
@@ -96,11 +121,14 @@ class Suggester:
         valkey: t.Any = None,
         embedder: EmbedClient | None = None,
         clients: ClientCounter | None = None,
+        suggest_embedder: EmbedClient | None = None,
     ):
         self.cfg = cfg
         self.pool = pool
         self.valkey = valkey
         self.embedder = embedder
+        # The typeahead's own small space. None: neighbours use ``embedder``.
+        self.suggest_embedder = suggest_embedder
         if clients is None and valkey is not None:
             clients = ClientCounter(valkey, cfg.suggest_client_ttl)
         self.clients = clients
@@ -130,26 +158,35 @@ class Suggester:
             ).fetchall()
         return self._asked_enough(r[0] for r in rows)[: self.cfg.suggest_limit]
 
-    def _neighbours(self, text: str, safesearch: int) -> list[str]:
+    def _neighbours(self, text: str, safesearch: int) -> list[str] | None:
+        """Cached queries near ``text``. None: the embedder gave no vector
+        (down, paused or past its deadline), so the list lacks this source."""
         if (
             self.pool is None
             or self.clients is None
-            or self.embedder is None
             or not self.cfg.suggest_neighbours
             or len(text) < self.cfg.suggest_neighbour_min_chars
         ):
             return []
-        vec = self.embedder.embed(text)
-        if vec is None:
+        if self.suggest_embedder is not None:
+            embedder, sql = self.suggest_embedder, SUGGEST_NEIGHBOUR_SQL
+            model, threshold = self.cfg.suggest_embed_model, self.cfg.suggest_embed_threshold
+        elif self.embedder is not None:
+            embedder, sql = self.embedder, NEIGHBOUR_SQL
+            model, threshold = self.cfg.embed_model, self.cfg.suggest_neighbour_threshold
+        else:
             return []
+        vec = embedder.embed(text)
+        if vec is None:
+            return None
         with self.pool.connection() as conn:
             rows = conn.execute(
-                NEIGHBOUR_SQL,
+                sql,
                 {
                     "vec": vector_literal(vec),
-                    "model": self.cfg.embed_model,
+                    "model": model,
                     "safesearch": safesearch,
-                    "threshold": self.cfg.suggest_neighbour_threshold,
+                    "threshold": threshold,
                 },
             ).fetchall()
         return self._asked_enough(r[0] for r in rows)
@@ -197,31 +234,47 @@ class Suggester:
         if hit is not None:
             return hit[: self.cfg.suggest_limit]
 
-        futures = {
-            "prefix": _POOL.submit(self._prefix, text, language, safesearch),
-            "neighbours": _POOL.submit(self._neighbours, text, safesearch),
-        }
+        started = time.monotonic()
+        lexical = {"prefix": _POOL.submit(self._prefix, text, language, safesearch)}
         if upstream is not None:
-            futures["upstream"] = _POOL.submit(upstream, text, language)
+            lexical["upstream"] = _POOL.submit(upstream, text, language)
+        near = _NEIGHBOUR_POOL.submit(self._neighbours, text, safesearch)
 
         # One deadline for every source together, not one wait per source in
-        # turn. A source still running at the deadline answers nothing; its
-        # thread finishes in the pool and its result is dropped.
-        deadline = max(self.cfg.suggest_upstream_timeout, self.cfg.embed_timeout) + 0.2
-        concurrent.futures.wait(futures.values(), timeout=deadline)
+        # turn. The neighbours have a shorter one: the embed call's own
+        # deadline plus the SQL margin. A source still running at its deadline
+        # answers nothing; its thread finishes in its pool and its result is
+        # dropped. A slow or failed embedder so leaves the prefix and upstream
+        # sources to answer alone, and the user sees no error. A neighbour call
+        # still queued behind hung ones is canceled, so the queue stays short.
+        embed_timeout = (
+            self.cfg.suggest_embed_timeout if self.suggest_embedder is not None else self.cfg.embed_timeout
+        )
+        deadline = max(self.cfg.suggest_upstream_timeout, embed_timeout) + 0.2
+        near_deadline = min(deadline, embed_timeout + NEIGHBOUR_SQL_MARGIN)
+        concurrent.futures.wait([near], timeout=near_deadline)
+        concurrent.futures.wait(lexical.values(), timeout=max(0.0, deadline - (time.monotonic() - started)))
+
         got: dict[str, list[str]] = {}
-        late = False
-        for name, fut in futures.items():
+        # A list missing a source, late or failed, is not kept in Valkey.
+        partial = False
+        for name, fut in [*lexical.items(), ("neighbours", near)]:
             if not fut.done():
+                fut.cancel()  # succeeds only while it waits in the queue
                 log.debug("suggest source %s missed the deadline", name)
                 got[name] = []
-                late = True
+                partial = True
                 continue
             try:
-                got[name] = list(fut.result() or [])
+                value = fut.result()
             except Exception as exc:  # pylint: disable=broad-except
                 log.debug("suggest source %s failed: %s", name, exc.__class__.__name__)
                 got[name] = []
+                partial = True
+                continue
+            if value is None and name == "neighbours":
+                partial = True  # the embedder gave no vector
+            got[name] = list(value or [])
 
         items = merge(
             text,
@@ -230,8 +283,8 @@ class Suggester:
             got["neighbours"],
             limit=self.cfg.suggest_limit,
         )
-        # A list missing a late source is not kept, so the next keystroke asks again.
-        if not late:
+        # A list missing a source is not kept, so the next keystroke asks again.
+        if not partial:
             self._remember(key, items)
         return items
 

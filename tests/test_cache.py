@@ -196,7 +196,7 @@ def test_sql_uses_halfvec_cosine_and_no_384_vector():
 
 def test_migration_files_move_to_bge_m3_halfvec_hnsw():
     migs = migrate.load()
-    assert [m.version for m in migs] == [1, 2]
+    assert [m.version for m in migs] == [1, 2, 3]
     # Check the statements, not the comment that explains the old column.
     m2 = re.sub(r"--[^\n]*", "", migs[1].sql)
     assert "DROP COLUMN IF EXISTS query_embedding" in m2
@@ -206,13 +206,76 @@ def test_migration_files_move_to_bge_m3_halfvec_hnsw():
     assert "vector(384)" not in m2
 
 
+def test_migration_3_adds_the_typeahead_space_and_leaves_the_bge_m3_key():
+    m3 = re.sub(r"--[^\n]*", "", migrate.load()[2].sql)
+    assert "ADD COLUMN suggest_embedding halfvec(384)" in m3
+    assert "ADD COLUMN suggest_embed_model TEXT" in m3
+    assert re.search(r"USING hnsw \(suggest_embedding halfvec_cosine_ops\)", m3)
+    assert "query_embedding" not in m3 and "DROP" not in m3
+
+
+# The sha256 of each merged migration. An applied file is never edited.
+MERGED_MIGRATIONS = {
+    1: "41f679d58dc11ca3f21af845faf609396453af568f9e4f473b011db47610b3be",
+    2: "28138a355882f759e14375fa4f944dd6423782dfd3e5101fb47c6365c340166b",
+}
+
+
+def test_merged_migrations_keep_their_bytes():
+    for mig in migrate.load():
+        if mig.version in MERGED_MIGRATIONS:
+            assert mig.sha256 == MERGED_MIGRATIONS[mig.version], mig.name
+
+
+def test_store_writes_the_typeahead_vector_off_the_request_path():
+    db = FakeDB()
+    cfg = Config(suggest_embed_url=URL)
+    gw = FakeGateway({"query: rust async": axis(3, dims=384)})
+    small = EmbedClient(cfg.suggest_embed_config(), transport=gw, prefix=cfg.suggest_embed_prefix)
+    queued = []
+    rc = cache.ResultCache(db, None, cfg, suggest_embedder=small, background=queued.append)
+    assert rc.store(params(), [{"url": "u"}], None)
+    row = db.rows[params().key]
+    assert row["svec"] is None and gw.requests == []  # nothing ran on the request path
+    (job,) = queued
+    job()
+    assert row["svec"] == pytest.approx(axis(3, dims=384)) and row["smodel"] == "multilingual-e5-small"
+    assert row["vec"] is None and row["model"] is None  # the bge-m3 key is untouched
+    assert gw.requests[0][1] == {"model": "multilingual-e5-small", "input": ["query: rust async"]}
+    # A later store of the same search keeps the small vector.
+    rc2 = cache.ResultCache(db, None, cfg)
+    assert rc2.store(params(), [{"url": "u2"}], None)
+    assert db.rows[params().key]["svec"] is not None
+
+
+def test_typeahead_vector_failures_and_backlog_never_fail_a_store():
+    db = FakeDB()
+    cfg = Config(suggest_embed_url=URL)
+    small = EmbedClient(cfg.suggest_embed_config(), transport=FakeGateway({}, fail=True))
+    rc = cache.ResultCache(db, None, cfg, suggest_embedder=small, background=lambda fn: fn())
+    assert rc.store(params(), [{"url": "u"}], None)
+    assert db.rows[params().key]["svec"] is None and rc._indexing == 0
+
+    def refuse(fn):
+        raise RuntimeError("pool shut down")
+
+    rc = cache.ResultCache(db, None, cfg, suggest_embedder=small, background=refuse)
+    assert rc.store(params(), [{"url": "u"}], None) and rc._indexing == 0
+
+    held = []
+    rc = cache.ResultCache(db, None, cfg, suggest_embedder=small, background=held.append)
+    for i in range(cache.SUGGEST_INDEX_BACKLOG + 5):
+        assert rc.store(params(q=f"q{i}"), [{"url": "u"}], None)
+    assert len(held) == cache.SUGGEST_INDEX_BACKLOG  # the rest are dropped, not queued
+
+
 def test_migrate_applies_once_under_the_lock_and_refuses_an_edited_file():
     db = FakeDB()
     with db.connection() as conn:
-        assert migrate.apply(conn) == [1, 2]
+        assert migrate.apply(conn) == [1, 2, 3]
         assert migrate.apply(conn) == []
     assert db.locks == ["lock", "unlock", "lock", "unlock"]
-    assert set(db.ledger) == {1, 2}
+    assert set(db.ledger) == {1, 2, 3}
 
     edited = [migrate.Migration(m.version, m.name, m.sql + "\n-- edit") for m in migrate.load()]
     with db.connection() as conn, pytest.raises(migrate.MigrationError):

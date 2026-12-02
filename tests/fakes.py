@@ -117,6 +117,8 @@ class FakeConn:
                 "safesearch": p["safesearch"],
                 "count": p["count"],
                 "results": json.loads(p["results"]),
+                "svec": old.get("svec"),
+                "smodel": old.get("smodel"),
                 "vec": vec if vec is not None else old.get("vec"),
                 "model": p["model"] if p["model"] is not None else old.get("model"),
                 "ttl": p["ttl"],
@@ -166,6 +168,25 @@ class FakeConn:
                     if d < params["threshold"]
                 ]
             )
+        if sql == cache.SUGGEST_INDEX_SQL:
+            row = db.rows.get(params["key"])
+            if row is not None:
+                row["svec"] = parse_vec(params["vec"])
+                row["smodel"] = params["model"]
+            return Result()
+        if sql == suggest.SUGGEST_NEIGHBOUR_SQL:
+            vec = parse_vec(params["vec"])
+            near = []
+            for row in db.rows.values():
+                if (
+                    row.get("svec") is None
+                    or row.get("smodel") != params["model"]
+                    or row["safesearch"] < params["safesearch"]
+                ):
+                    continue
+                near.append((cosine_distance(row["svec"], vec), row))
+            near.sort(key=lambda n: n[0])
+            return Result([(r["query"], d) for d, r in near[:32] if d < params["threshold"]])
         # migrations
         if sql.startswith("SELECT pg_advisory_lock"):
             db.locks.append("lock")

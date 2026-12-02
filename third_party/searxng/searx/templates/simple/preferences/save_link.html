@@ -1,0 +1,14 @@
+{#- xoxd-search overlay (TIN-8889): the saved preferences as one link, shown
+    above Save on every tab. The Cookies tab carries the same URL upstream. -#}
+<fieldset class="xoxd-save-link">{{- '' -}}
+  <legend id="xoxd-save-link-label">{{- _('Save these settings as a link') -}}</legend>{{- '' -}}
+  <div class="xoxd-save-link-row">{{- '' -}}
+    <input type="text" id="xoxd-save-link" readonly aria-labelledby="xoxd-save-link-label" {{- ' ' -}}
+           value="{{- url_for('preferences', _external=True) -}}?preferences={{- preferences_url_params|e -}}">{{- '' -}}
+    <button id="xoxd-save-link-copy" type="button" class="button" hidden {{- ' ' -}}
+            data-copied-text="{{- _('Copied') -}}">{{- _('Copy') -}}</button>{{- '' -}}
+  </div>{{- '' -}}
+  <p class="small_font">
+    {{- _('The link holds the settings you last saved here. Open it in another browser, then choose Save there.') -}}
+  </p>{{- '' -}}
+</fieldset>
