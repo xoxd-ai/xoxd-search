@@ -11,7 +11,7 @@
         <button id="send_search" type="submit" {%- if search_on_category_select -%}name="category_{{ selected_categories[0]|replace(' ', '_') }}"{%- endif -%} aria-label="{{ _('search') }}"><span class="hide_if_nojs">{{ icon_big('search') }}</span><span class="show_if_nojs">{{ _('search') }}</span></button>
         <div class="autocomplete hide_if_nojs"><ul></ul></div>
       </div>
-      <p id="xoxd-busy-line" class="xoxd-busy-line" role="status" data-text="{{ xoxd_brand.BUSY_LINE }}"></p>
+      <p id="xoxd-busy-line" class="xoxd-busy-line" role="status" data-text=""></p>
     </div>
     {% set display_tooltip = true %}
     {% include 'simple/categories.html' %}

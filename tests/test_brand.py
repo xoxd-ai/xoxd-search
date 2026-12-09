@@ -102,13 +102,21 @@ def test_footer_note_is_on_every_page():
     assert '<p class="xoxd-footer-note">{{ xoxd_brand.FOOTER }}</p>' in footer
 
 
-def test_placeholder_lines_render_where_they_belong():
-    info = (TEMPLATES / "info.html").read_text()
-    # After the page text, so the About page opens with her line.
-    assert info.index("active_page.html") < info.index("{{ xoxd_brand.STORAGE_NOTE }}")
-    assert "{% if active_pagename == 'about' -%}" in info
+def test_draft_lines_reach_no_visitor():
+    # A DRAFT placeholder is not in the strings a template gets.
+    assert not brand.DRAFTS & set(brand.PAGE_STRINGS)
+    for path in TEMPLATES.rglob("*.html"):
+        html = path.read_text()
+        for name in brand.DRAFTS:
+            assert name not in html, (path.name, name)
+            assert STRINGS[name] not in html, (path.name, name)
+        assert "xoxd-storage-note" not in html, path.name
+    for path in INFOPAGE.glob("*/about.md"):
+        for name in brand.DRAFTS:
+            assert STRINGS[name] not in path.read_text(), (path.parent.name, name)
+    # The busy line element stays, empty: the busy sign is the spinner alone.
     for name in ("simple_search.html", "search.html"):
-        assert 'data-text="{{ xoxd_brand.BUSY_LINE }}"' in (TEMPLATES / name).read_text(), name
+        assert '<p id="xoxd-busy-line" class="xoxd-busy-line" role="status" data-text=""></p>' in (TEMPLATES / name).read_text(), name
 
 
 def test_placeholder_lines_make_no_retention_or_sharing_claim():
@@ -155,6 +163,19 @@ def test_every_about_page_opens_with_the_one_line():
         assert "\n" not in first and first.startswith("Great Falls Metasearch") and "xoxd.ai" in first, locale
         if locale != "en":
             assert "{# DRAFT: model translation" in text, locale
+
+
+def test_english_about_page_makes_no_profile_or_logs_claim_and_names_the_site():
+    # The build keeps each search and its results in a cache and counts hashed
+    # addresses, so the upstream lines on profiles and logs are gone.
+    text = (INFOPAGE / "en/about.md").read_text()
+    assert text.split("\n", 1)[0] == "# About Great Falls Metasearch"
+    assert "About SearXNG" not in text
+    low = " ".join(text.lower().split())
+    for phrase in ("generate a profile", "profile about you", "concern regarding logs", "regarding logs"):
+        assert phrase not in low, phrase
+    # The link label the remaining text uses still has its target.
+    assert "[SearXNG sources]." in text and "[SearXNG sources]: {{GIT_URL}}" in text
 
 
 def test_it_and_fa_ir_link_sentences_are_whole():
