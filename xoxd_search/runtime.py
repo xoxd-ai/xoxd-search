@@ -6,6 +6,7 @@ local-only object when its backend is not configured."""
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import typing as t
 
@@ -40,6 +41,31 @@ def _configure_connection(conn: t.Any) -> None:
         log.info("hnsw.iterative_scan not available; filtered scans use the default")
 
 
+def blocking_threads(env: t.Mapping[str, str] | None = None) -> int | None:
+    """Granian's request threads per worker, as the image or the Deployment
+    sets them, or ``None`` when unset or not a number."""
+    env = os.environ if env is None else env
+    try:
+        return int(env.get("GRANIAN_BLOCKING_THREADS", "").strip())
+    except ValueError:
+        return None
+
+
+def pool_sizing_note(cfg: Config, threads: int | None) -> str | None:
+    """A warning when the pool has fewer connections than the worker has
+    request threads, or ``None``."""
+    if threads is None:
+        return None
+    short = cfg.pool_short_of(threads)
+    if not short:
+        return None
+    return (
+        f"XOXD_PG_POOL_MAX={cfg.pg_pool_max} is under GRANIAN_BLOCKING_THREADS={threads}: "
+        f"with every thread searching, {short} wait up to {cfg.pg_pool_timeout}s "
+        "for a connection and then search uncached"
+    )
+
+
 def pool() -> t.Any:
     cfg = config()
     with _LOCK:
@@ -49,6 +75,9 @@ def pool() -> t.Any:
         if not cfg.pg_url:
             log.warning("SEARXNG_PG_CACHE_URL not set; result cache and cached suggestions are off")
             return None
+        note = pool_sizing_note(cfg, blocking_threads())
+        if note:
+            log.warning(note)
         try:
             import psycopg_pool  # pylint: disable=import-outside-toplevel
 

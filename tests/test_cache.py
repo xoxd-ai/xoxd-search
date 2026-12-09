@@ -392,8 +392,8 @@ def test_results_round_trip_through_json():
     db = FakeDB()
     rc = cache.ResultCache(db, None, Config())
     p = params("ünïcode")
-    rc.store(p, [{"title": "ünïcode ✓"}], None)
-    assert rc.lookup(p).results == [{"title": "ünïcode ✓"}]
+    rc.store(p, [{"url": "https://ü.test/", "title": "ünïcode ✓"}], None)
+    assert rc.lookup(p).results == [{"url": "https://ü.test/", "title": "ünïcode ✓"}]
     assert json.loads(json.dumps(db.rows[p.key]["results"], ensure_ascii=False))
 
 

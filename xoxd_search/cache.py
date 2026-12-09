@@ -62,6 +62,11 @@ REFRESH_BACKLOG = 4
 REFRESH_COOLDOWN = 300
 # Keys whose cooldown is remembered; past it expired entries are dropped.
 REFRESH_COOLDOWN_KEYS = 4096
+# Seconds after a failed replay of a key in which its searches store nothing.
+# The first failure stores once, which repairs a row an older image wrote. A
+# row that still fails is then not written again on every hit; it expires on
+# its own TTL.
+REPLAY_COOLDOWN = 300
 MAX_STORED_RESULTS = 50
 
 EXACT_SQL = """SELECT results_json, result_count,
@@ -237,6 +242,11 @@ def _decode(results_json: t.Any) -> list[dict[str, t.Any]]:
 DERIVED_FIELDS = ("parsed_url", "positions", "score", "engines")
 
 
+def replayable(rows: t.Iterable[t.Any]) -> bool:
+    """Whether ``restore_results`` keeps at least one of ``rows``."""
+    return any(isinstance(row, dict) and row.get("url") for row in rows)
+
+
 def restore_results(rows: t.Iterable[dict[str, t.Any]]) -> list[tuple[str, dict[str, t.Any]]]:
     """Stored rows as ``(engine, result dict)`` pairs for
     ``ResultContainer.extend(engine, [result])``. The derived fields are
@@ -360,6 +370,8 @@ class ResultCache:
         self._refresh_lock = threading.Lock()
         # Key to the clock reading at which its cooldown ends.
         self._cooldown: dict[str, float] = {}
+        # The same for keys whose stored row failed to replay.
+        self._replay_cooldown: dict[str, float] = {}
         self._clock = clock
         self._embeds = Background(self.EMBED_WORKERS, cfg.background_backlog, "xoxd-embed")
         self._stores = Background(self.STORE_WORKERS, cfg.background_backlog, "xoxd-store")
@@ -412,11 +424,22 @@ class ResultCache:
 
     def _start_cooldown(self, key: str) -> None:
         with self._refresh_lock:
+            _hold(self._cooldown, key, self._clock(), REFRESH_COOLDOWN)
+
+    def replay_failed(self, params: SearchParams) -> bool:
+        """Record that a found row could not be put back on the page. The
+        caller then runs the engines. True: it may store their results. False:
+        the key failed within ``REPLAY_COOLDOWN``, so it stores nothing, and a
+        row that cannot replay costs one engine run per hit, not a write too."""
+        key = params.key
+        with self._refresh_lock:
             now = self._clock()
-            if len(self._cooldown) >= REFRESH_COOLDOWN_KEYS:
-                self._cooldown = {k: end for k, end in self._cooldown.items() if end > now}
-            if len(self._cooldown) < REFRESH_COOLDOWN_KEYS:
-                self._cooldown[key] = now + REFRESH_COOLDOWN
+            end = self._replay_cooldown.get(key)
+            if end is not None and now < end:
+                return False
+            self._replay_cooldown.pop(key, None)
+            _hold(self._replay_cooldown, key, now, REPLAY_COOLDOWN)
+        return True
 
     def refresh(
         self,
@@ -453,7 +476,7 @@ class ResultCache:
                 if not isinstance(fresh, Fresh):
                     fresh = Fresh(list(fresh or []))
                 worse = fresh.degraded and stored_count is not None and len(fresh.results) < stored_count
-                if fresh.results and not worse:
+                if replayable(fresh.results) and not worse:
                     kept = not self._write(params, fresh.results, None, degraded=fresh.degraded)
             except Exception as exc:  # pylint: disable=broad-except
                 log.info("refresh-ahead failed: %s", exc.__class__.__name__)
@@ -546,8 +569,9 @@ class ResultCache:
         degraded: bool = False,
     ) -> bool:
         """Store a search that ran its engines. ``degraded`` (an engine did not
-        answer) caps the row's life at ``DEGRADED_TTL``."""
-        if not results:
+        answer) caps the row's life at ``DEGRADED_TTL``. Results of which no
+        row has a URL are not stored: no hit could replay them."""
+        if not replayable(results):
             return False
         if embedding is None and pending is None and self.embedder is not None and not embed_tried:
             embedding = self.embedder.embed(params.query)
@@ -628,6 +652,16 @@ class ResultCache:
             return False
         self._index_for_suggest(params)
         return True
+
+
+def _hold(cooldowns: dict[str, float], key: str, now: float, seconds: float) -> None:
+    """Start ``key``'s cooldown. Past ``REFRESH_COOLDOWN_KEYS`` keys the ended
+    ones are dropped first; a full table starts none."""
+    if len(cooldowns) >= REFRESH_COOLDOWN_KEYS:
+        for k in [k for k, end in cooldowns.items() if end <= now]:
+            del cooldowns[k]
+    if len(cooldowns) < REFRESH_COOLDOWN_KEYS:
+        cooldowns[key] = now + seconds
 
 
 def _vector_of(fut: concurrent.futures.Future, timeout: float | None = 0) -> list[float] | None:

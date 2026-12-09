@@ -84,17 +84,27 @@ class SXNGPlugin(Plugin):
         if found.results is None:
             search._pg_cache_hit = False  # pylint: disable=protected-access
             return True
-        restored = restore_results(found.results)
+        try:
+            restored = restore_results(found.results)
+            if restored:
+                # ResultContainer has no add_result. One extend call keeps the
+                # stored order as the merge positions; each dict names its
+                # own engine.
+                container = search.result_container
+                container.extend(None, [result for _, result in restored])
+                from searx.engines import engines  # pylint: disable=import-outside-toplevel
+                if any(getattr(engines.get(name), "paging", False) for name, _ in restored):
+                    container.paging = True
+        except Exception as exc:  # pylint: disable=broad-except
+            self.log.warning("PG cache replay error: %s", exc.__class__.__name__)
+            restored = []
         if not restored:
+            # The engines answer this search. Its results are stored once per
+            # REPLAY_COOLDOWN for this key, not on every hit of a row that
+            # cannot replay.
             search._pg_cache_hit = False  # pylint: disable=protected-access
+            search._xoxd_skip_store = not cache.replay_failed(params)  # pylint: disable=protected-access
             return True
-        # ResultContainer has no add_result. One extend call keeps the stored
-        # order as the merge positions; each dict names its own engine.
-        container = search.result_container
-        container.extend(None, [result for _, result in restored])
-        from searx.engines import engines  # pylint: disable=import-outside-toplevel
-        if any(getattr(engines.get(name), "paging", False) for name, _ in restored):
-            container.paging = True
         search._pg_cache_hit = True  # pylint: disable=protected-access
         if found.refresh:
             self._refresh_ahead(cache, params, search.search_query, found.count)
@@ -129,7 +139,11 @@ class SXNGPlugin(Plugin):
             self.log.info("refresh-ahead not started: %s", exc.__class__.__name__)
 
     def post_search(self, request: "SXNG_Request", search: "SearchWithPlugins") -> None:
-        if getattr(search, "_pg_cache_hit", False) or getattr(search, "_xoxd_partial", False):
+        if (
+            getattr(search, "_pg_cache_hit", False)
+            or getattr(search, "_xoxd_partial", False)
+            or getattr(search, "_xoxd_skip_store", False)
+        ):
             return None
         cache = runtime.result_cache()
         if cache is None:
