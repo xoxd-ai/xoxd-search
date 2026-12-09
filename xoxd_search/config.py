@@ -50,6 +50,13 @@ class Config:
     """Settings of the cache, the embedding client and the suggest endpoint."""
 
     pg_url: str = ""
+    # Connections one process may hold (XOXD_PG_POOL_MAX). Each Granian worker
+    # is one process with GRANIAN_BLOCKING_THREADS request threads, 16 in the
+    # image, and every search takes a connection for its exact lookup. A pool
+    # smaller than the threads makes busy searches wait pg_pool_timeout and
+    # then fail open. The database sees replicas times workers times pg_pool_max
+    # connections at most, which must stay under its max_connections. See
+    # "PG pool sizing" in AGENTS.md.
     pg_pool_max: int = 5
     # Seconds a caller waits for a free pool connection. Past it the cache
     # fails open: the search runs its engines, the suggest source is empty.
@@ -145,6 +152,11 @@ class Config:
     # deadline in its cache lookup still asks its engines briefly.
     MIN_ENGINE_TIMEOUT = 0.2
 
+    def pool_short_of(self, blocking_threads: int) -> int:
+        """How many of ``blocking_threads`` request threads can find no free
+        connection when all of them search at once. 0: the pool covers them."""
+        return max(0, blocking_threads - self.pg_pool_max)
+
     def engine_timeout(self, actual_timeout: float, elapsed: float) -> float:
         """The engines' timeout under ``search_deadline``. ``elapsed`` is the
         time the search spent before it sent its engines."""
@@ -222,6 +234,8 @@ class Config:
             raise ValueError("SEARXNG_PG_SEMANTIC_THRESHOLD must be a cosine distance between 0 and 1")
         if not 0.0 < self.suggest_neighbour_threshold < 1.0:
             raise ValueError("XOXD_SUGGEST_NEIGHBOUR_THRESHOLD must be a cosine distance between 0 and 1")
+        if self.pg_pool_max < 1:
+            raise ValueError("XOXD_PG_POOL_MAX must be positive")
         if self.pg_pool_timeout <= 0 or self.embed_timeout <= 0 or self.suggest_upstream_timeout <= 0:
             raise ValueError("XOXD_PG_POOL_TIMEOUT, XOXD_EMBED_TIMEOUT and XOXD_SUGGEST_UPSTREAM_TIMEOUT must be positive")
         if self.embed_request_budget < 0 or self.search_deadline < 0:

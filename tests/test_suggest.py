@@ -408,3 +408,30 @@ def test_slow_small_embedder_is_bounded_and_never_starves_the_prefix_source():
     gate = threading.Barrier(4, timeout=30)
     for fut in [suggest._NEIGHBOUR_POOL.submit(gate.wait) for _ in range(4)]:
         fut.result(timeout=30)
+
+
+def test_expired_rows_are_never_offered():
+    db = FakeDB()
+    seed(db, "rust async", 3, vec=axis(1))
+    seed_small(db, "rust tokio", 3, svec=axis(1, dims=384), vec=axis(1))
+    for row in db.rows.values():
+        row["live"] = False
+    assert "expires_at > NOW()" in suggest.PREFIX_SQL
+    assert "expires_at > NOW()" in suggest.NEIGHBOUR_SQL
+    assert "expires_at > NOW()" in suggest.SUGGEST_NEIGHBOUR_SQL
+    assert make(db).suggest("rust", "en") == []
+    assert make(db, table={"rust asynchronous": axis(1)}).suggest("rust asynchronous", "en") == []
+    small = make_small(db, {"query: rust asynchronous": axis(1, dims=384)})
+    assert small.suggest("rust asynchronous", "en") == []
+
+
+def test_a_list_in_valkey_answers_without_an_embed_call():
+    db = FakeDB()
+    seed(db, "tokio runtime", 3, vec=axis(1))
+    s = make(db, table={"async rust": axis(1, tilt=0.3, j=2)})
+    assert s.suggest("async rust", "en") == ["tokio runtime"]
+    gw = s.embedder._transport
+    assert len(gw.requests) == 1
+    for _ in range(3):
+        assert s.suggest("async rust", "en") == ["tokio runtime"]
+    assert len(gw.requests) == 1

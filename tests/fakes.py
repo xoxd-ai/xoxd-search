@@ -147,6 +147,7 @@ class FakeConn:
                 q = row["query"].lower()
                 if (
                     q.startswith(raw)
+                    and row["live"]
                     and (params["language"] == "all" or row["language"] in (params["language"], "all"))
                     and row["safesearch"] >= params["safesearch"]
                 ):
@@ -162,7 +163,12 @@ class FakeConn:
             vec = parse_vec(params["vec"])
             near = []
             for row in db.rows.values():
-                if row["vec"] is None or row["model"] != params["model"] or row["safesearch"] < params["safesearch"]:
+                if (
+                    row["vec"] is None
+                    or not row["live"]
+                    or row["model"] != params["model"]
+                    or row["safesearch"] < params["safesearch"]
+                ):
                     continue
                 near.append((cosine_distance(row["vec"], vec), row))
             near.sort(key=lambda n: n[0])
@@ -186,6 +192,7 @@ class FakeConn:
             for row in db.rows.values():
                 if (
                     row.get("svec") is None
+                    or not row["live"]
                     or row.get("smodel") != params["model"]
                     or row["safesearch"] < params["safesearch"]
                 ):

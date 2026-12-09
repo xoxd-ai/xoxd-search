@@ -223,3 +223,163 @@ def test_latency_settings_read_the_env_and_default_to_current_behaviour():
     )
     with pytest.raises(ValueError):
         Config.from_env({"XOXD_SEARCH_DEADLINE": "-1"})
+
+
+# --- a row that cannot replay ---------------------------------------------------
+
+
+def test_a_failed_replay_stores_once_per_cooldown():
+    now = [1000.0]
+    rc = cache.ResultCache(FakeDB(), None, Config(), clock=lambda: now[0])
+    p = params()
+    assert cache.REPLAY_COOLDOWN == 300
+    assert rc.replay_failed(p)
+    assert not rc.replay_failed(p)
+    assert rc.replay_failed(params("another key"))
+    now[0] += 299
+    assert not rc.replay_failed(p)
+    now[0] += 1
+    assert rc.replay_failed(p)
+
+
+def test_results_no_hit_could_replay_are_not_stored():
+    rc, db = make(FakeGateway({"rust async": axis(1)}))
+    assert not rc.store(params(), [{"title": "no url"}, {"answer": "42"}], axis(1))
+    assert db.rows == {}
+    assert cache.replayable([{"title": "no url"}, {"url": "https://a.test/"}])
+    assert not cache.replayable([{"url": ""}, "https://a.test/"])
+
+
+def test_a_refresh_with_nothing_replayable_keeps_the_row():
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    rc.store(p, [{"url": "https://old.test/"}], None)
+    assert rc.refresh(p, lambda: [{"title": "no url"}])
+    assert until(lambda: rc._refreshes.held == 0)  # pylint: disable=protected-access
+    assert db.rows[p.key]["results"] == [{"url": "https://old.test/"}]
+
+
+def _load_plugin(monkeypatch, rc):
+    """searx/plugins/pg_cache.py over stub searx modules and ``rc``."""
+    import importlib.util
+    import logging
+    import types
+
+    from xoxd_search import runtime
+
+    class Plugin:
+        def __init__(self, plg_cfg):
+            self.log = logging.getLogger("pg_cache_test")
+
+    plugins = types.ModuleType("searx.plugins")
+    plugins.Plugin, plugins.PluginInfo = Plugin, lambda **kw: kw
+    engines = types.ModuleType("searx.engines")
+    engines.engines = {}
+    valkeydb = types.ModuleType("searx.valkeydb")
+    valkeydb.client = lambda: None
+    searx = types.ModuleType("searx")
+    searx.plugins, searx.engines, searx.valkeydb = plugins, engines, valkeydb
+    for name, mod in (("searx", searx), ("searx.plugins", plugins), ("searx.engines", engines),
+                      ("searx.valkeydb", valkeydb)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    monkeypatch.setattr(runtime, "result_cache", lambda: rc)
+    spec = importlib.util.spec_from_file_location("pg_cache_under_test", SEARX / "plugins" / "pg_cache.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.SXNGPlugin(None)
+
+
+class _Query:
+    query, categories, lang, pageno, safesearch, time_range, engineref_list = (
+        "rust async", ["general"], "en", 1, 0, None, [],
+    )
+
+
+class _Container:
+    unresponsive_engines = ()
+
+    def __init__(self, fail):
+        self.fail, self.taken = fail, []
+
+    def extend(self, engine, results):
+        if self.fail:
+            raise TypeError("cannot replay")
+        self.taken.extend(results)
+
+    def get_ordered_results(self):
+        return [{"url": "https://fresh.test/", "engine": "bing"}]
+
+
+class _Search:
+    def __init__(self, fail):
+        self.search_query = _Query()
+        self.result_container = _Container(fail)
+
+
+def test_the_plugin_answers_a_hit_and_stores_nothing(monkeypatch):
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    rc.store(p, [{"url": "https://old.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    search = _Search(fail=False)
+    assert plugin.pre_search(None, search) is False
+    assert search.result_container.taken == [{"url": "https://old.test/", "engine": "bing"}]
+    writes = db.statements.count(cache.STORE_SQL)
+    plugin.post_search(None, search)
+    assert db.statements.count(cache.STORE_SQL) == writes
+
+
+def test_a_replay_error_runs_the_engines_and_rewrites_the_row_once(monkeypatch):
+    # Item C of the search-scale plan: the replay error went up to the plugin
+    # storage, the engines ran and post_search stored the row on every hit.
+    db = FakeDB()
+    now = [1000.0]
+    rc = cache.ResultCache(db, None, Config(), clock=lambda: now[0])
+    p = params()
+    rc.store(p, [{"url": "https://old.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+
+    def hit():
+        search = _Search(fail=True)
+        assert plugin.pre_search(None, search) is True  # the engines answer
+        before = db.statements.count(cache.STORE_SQL)
+        plugin.post_search(None, search)
+        return db.statements.count(cache.STORE_SQL) - before
+
+    assert hit() == 1
+    assert [hit() for _ in range(5)] == [0] * 5
+    assert db.rows[p.key]["results"] == [{"url": "https://fresh.test/", "engine": "bing"}]
+    now[0] += cache.REPLAY_COOLDOWN
+    assert hit() == 1
+
+
+# --- pool sizing and the full wait ------------------------------------------------
+
+
+def test_pool_size_reads_the_env_and_refuses_zero():
+    assert Config.from_env({}).pg_pool_max == 5
+    assert Config.from_env({"XOXD_PG_POOL_MAX": "16"}).pg_pool_max == 16
+    with pytest.raises(ValueError):
+        Config.from_env({"XOXD_PG_POOL_MAX": "0"})
+
+
+def test_a_pool_under_the_worker_threads_is_reported():
+    from xoxd_search import runtime
+
+    assert runtime.blocking_threads({"GRANIAN_BLOCKING_THREADS": "16"}) == 16
+    assert runtime.blocking_threads({}) is None
+    assert runtime.blocking_threads({"GRANIAN_BLOCKING_THREADS": "many"}) is None
+    note = runtime.pool_sizing_note(Config(), 16)
+    assert note is not None and "XOXD_PG_POOL_MAX=5" in note and "11 wait" in note
+    assert runtime.pool_sizing_note(Config(pg_pool_max=16), 16) is None
+    assert runtime.pool_sizing_note(Config(), None) is None
+
+
+def test_the_full_wait_stays_the_default():
+    # Jess, TIN-8889: "Keep the full wait". No deadline cuts the engines and
+    # the two-phase page, which drops slow engines, stays off.
+    cfg = Config.from_env({})
+    assert cfg.search_deadline == 0.0 and cfg.engine_timeout(8.0, 1.0) == 8.0
+    assert cfg.two_phase_html is False

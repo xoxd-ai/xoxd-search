@@ -37,9 +37,12 @@ from .embed import EmbedClient, normalize_query, vector_literal
 
 log = logging.getLogger("xoxd_search.suggest")
 
+# Expired rows stay in the table until a cleanup deletes them. The typeahead
+# leaves them out, as the cache's own lookups do.
 PREFIX_SQL = """SELECT min(query) AS query, sum(hit_count) AS hits
 FROM searxng_cache
 WHERE lower(query) LIKE %(prefix)s ESCAPE '\\'
+  AND expires_at > NOW()
   AND (%(language)s::text = 'all' OR language IN (%(language)s, 'all'))
   AND safesearch >= %(safesearch)s
 GROUP BY lower(query)
@@ -50,6 +53,7 @@ NEIGHBOUR_SQL = """SELECT query, distance FROM (
     SELECT query, hit_count, query_embedding <=> %(vec)s::halfvec AS distance
     FROM searxng_cache
     WHERE query_embedding IS NOT NULL
+      AND expires_at > NOW()
       AND embed_model = %(model)s
       AND safesearch >= %(safesearch)s
     ORDER BY query_embedding <=> %(vec)s::halfvec
@@ -63,6 +67,7 @@ SUGGEST_NEIGHBOUR_SQL = """SELECT query, distance FROM (
     SELECT query, hit_count, suggest_embedding <=> %(vec)s::halfvec AS distance
     FROM searxng_cache
     WHERE suggest_embedding IS NOT NULL
+      AND expires_at > NOW()
       AND suggest_embed_model = %(model)s
       AND safesearch >= %(safesearch)s
     ORDER BY suggest_embedding <=> %(vec)s::halfvec

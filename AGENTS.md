@@ -67,6 +67,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | Variable | Meaning |
 |---|---|
 | `SEARXNG_PG_CACHE_URL` | The cache database. Unset: cache and cached suggestions are off |
+| `XOXD_PG_POOL_MAX` | Connections one process may hold, default 5. Size it with the worker threads: see "PG pool sizing" |
 | `XOXD_PG_POOL_TIMEOUT` | Seconds a request waits for a pool connection, default 0.5. Past it the cache fails open: the search runs its engines and stores nothing |
 | `XOXD_EMBED_URL` | `https://models-xoxd.models.svc.cluster.local:443/v1/embeddings`, dialled with TLS server name `models.xoxd.ai` (`XOXD_EMBED_TLS_SERVER_NAME`) |
 | `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
@@ -79,10 +80,10 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_SUGGEST_EMBED_THRESHOLD` | Cosine distance under which a cached query is a neighbour in the small space, default 0.1 |
 | `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
 | `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit |
-| `XOXD_TWO_PHASE_HTML` | `false`. The SSE path loses slow-engine results (see `searx/stream.py`) |
+| `XOXD_TWO_PHASE_HTML` | `false`, and it stays off: Jess, TIN-8889, "Keep the full wait". The SSE path loses slow-engine results (see `searx/stream.py`) |
 | `XOXD_EMBED_REQUEST_BUDGET` | Seconds a search waits for its vector, default 0: it waits the whole `XOXD_EMBED_TIMEOUT`. Set, a late vector still reaches the stored row |
 | `XOXD_CACHE_STORE_ASYNC` | Store results off the request thread, default `false` |
-| `XOXD_SEARCH_DEADLINE` | Seconds from search start, cache lookup included, after which the page answers with the engines that answered. Default 0: off. Late engines are dropped, as on an engine timeout |
+| `XOXD_SEARCH_DEADLINE` | Seconds from search start, cache lookup included, after which the page answers with the engines that answered. Default 0: off, and it stays 0 under "Keep the full wait". Late engines are dropped, as on an engine timeout |
 | `XOXD_BACKGROUND_BACKLOG` | Background embeds or stores held per process, default 32. Past it the work is skipped |
 | `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
 
@@ -90,6 +91,37 @@ The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
 `GRANIAN_BACKPRESSURE=16` (`image/BUILD.bazel`, `//tests:image_test`). A
 Deployment env entry overrides them. Two workers hold two copies of the app,
 so the pod's memory limit must allow about twice one worker's resident size.
+
+### PG pool sizing
+
+Each Granian worker is one process with its own pool of `XOXD_PG_POOL_MAX`
+connections. Every search takes one for its exact lookup, and a semantic
+lookup takes one again after its vector arrives. The typeahead pools (8 and
+4 threads) and the background writers (2 stores, 2 typeahead vectors and 1
+refresh) draw from the same pool. A thread that finds no free connection
+waits `XOXD_PG_POOL_TIMEOUT` and then fails open: the search runs its engines
+and stores nothing.
+
+With the image's 16 blocking threads and the default pool of 5, 11 searches
+can wait at once. The pool logs a warning at start when `XOXD_PG_POOL_MAX` is
+under `GRANIAN_BLOCKING_THREADS` (`runtime.pool_sizing_note`).
+
+The database sees at most replicas times `GRANIAN_WORKERS` times `XOXD_PG_POOL_MAX`
+connections from the search pods. The cache jobs and the superuser reserve
+need room under `max_connections` too. Set `XOXD_PG_POOL_MAX` in the
+Deployment next to any `GRANIAN_BLOCKING_THREADS` override:
+
+| Replicas | Workers | Pool | Connections |
+|---|---|---|---|
+| 2 | 2 | 5 (default) | 20 |
+| 2 | 2 | 16 | 64 |
+| 8, the HPA default maximum | 2 | 5 | 80 |
+| 8, the HPA default maximum | 2 | 16 | 256 |
+
+The blahaj `postgresql-cache` module sets `max_connections = 100`. Not
+verified for the live CNPG cluster. At 100, a pool of 16 fits two replicas
+and not eight, the blahaj HPA default maximum, so raising it needs a cap on replicas or a pooler.
+The default stays 5 until that is decided.
 
 The embed call has one deadline, `XOXD_EMBED_TIMEOUT` (default 0.8 seconds),
 for DNS, connect, TLS, send and read together. A watchdog timer shuts the
@@ -201,6 +233,11 @@ images cannot share the table:
 
 ## Unproven here
 
+- A cached row that fails to replay sends the search to its engines. Its
+  results are stored once per `REPLAY_COOLDOWN` (300 seconds) per key and
+  process, not on every hit (`ResultCache.replay_failed`). Results of which no
+  row has a URL are never stored. The plugin test runs over stub `searx`
+  modules, not the real result container.
 - Refresh-ahead has not run in a live app. `pg_cache._refresh_ahead` starts a
   plain `Search` on a background thread under a copy of the request context.
   The tests cover the cache side on `FakeDB` only. Each process refreshes a
