@@ -15,8 +15,10 @@ ROOT = Path(__file__).absolute().parents[1]
 SETTINGS = ROOT / "third_party/searxng/searx/settings.yml"
 
 # Engines upstream removed before the pin fd29de6c55: reddit in 702f702f9b
-# ("requires authentication now"), podcastindex in f5be39e245.
-REMOVED_UPSTREAM = ("reddit", "podcastindex")
+# ("requires authentication now"), podcastindex in f5be39e245. Jess, December
+# 10 2026 (TIN-9053): "Add the engine files". They are overlay files, restored
+# from the parents of those commits. The default settings do not name them.
+RESTORED_ENGINES = ("reddit", "podcastindex")
 
 # The env block blahaj's searxng module renders for the Deployment.
 DEPLOYMENT_ENV = {
@@ -100,15 +102,15 @@ def test_runtime_builds_the_typeahead_embedder_only_when_set(monkeypatch):
 
 
 def test_every_engine_the_default_settings_name_has_a_module():
-    """reddit and podcastindex left upstream before the pin; no shipped entry may name a missing module."""
+    """No shipped entry may name a missing module. The restored engines are present and unnamed."""
     engines_dir = ROOT / "third_party/searxng/searx/engines"
     data = yaml.safe_load(SETTINGS.read_text())
     named = {e["engine"] for e in data["engines"] if "engine" in e}
     missing = sorted(n for n in named if not (engines_dir / f"{n}.py").is_file())
     assert not missing, missing
-    for gone in REMOVED_UPSTREAM:
-        assert not (engines_dir / f"{gone}.py").exists()
-        assert gone not in named and gone not in {e["name"] for e in data["engines"]}
+    for restored in RESTORED_ENGINES:
+        assert (engines_dir / f"{restored}.py").is_file()
+        assert restored not in named and restored not in {e["name"] for e in data["engines"]}
 
 
 @pytest.mark.parametrize(
