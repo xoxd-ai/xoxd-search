@@ -13,3 +13,13 @@ py_binary(
     srcs = ["build_theme.py"],
     visibility = ["//visibility:public"],
 )
+
+# The heron icons and the extension zips (TIN-9053). Run with python3 from the
+# repository root; //tests:extensions_test reads both.
+exports_files(
+    [
+        "build_icons.py",
+        "package_extensions.py",
+    ],
+    visibility = ["//tests:__pkg__"],
+)

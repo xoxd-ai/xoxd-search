@@ -15,7 +15,7 @@
       "keyword": "gf",
       "search_url": "https://search.xoxd.ai/search?q={searchTerms}",
       "suggest_url": "https://search.xoxd.ai/autocompleter?q={searchTerms}",
-      "favicon_url": "https://search.xoxd.ai/favicon.ico",
+      "favicon_url": "https://search.xoxd.ai/static/themes/simple/xoxd/icons/search-32.png",
       "encoding": "UTF-8",
       "is_default": true
     }

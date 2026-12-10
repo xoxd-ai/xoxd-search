@@ -90,7 +90,8 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_EMBED_VECTOR_TTL` | Seconds Valkey keeps a query vector, default 900. 0: off |
 | `XOXD_COUNTER_INTERVAL` | Seconds between cache counter lines in the log, default 300. 0: no line |
 | `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
-| `XOXD_FIREFOX_ADDON_URL` | The add-on's addons.mozilla.org page. Set, `/default-search` shows "Add to Firefox". Empty by default. A value off `https://addons.mozilla.org/` shows nothing |
+| `XOXD_FIREFOX_ADDON_URL` | Where "Add to Firefox" on `/default-search` points. Empty by default. Self-hosted, Jess's ruling: `https://search.xoxd.ai/addons/firefox/great-falls-metasearch-<version>.xpi`, which shows the button only while the image has that signed file. An addons.mozilla.org page also counts. Any other value shows nothing |
+| `XOXD_ADDON_DIR` | Where the signed Firefox files are. Unset: `/usr/local/searxng/xoxd_addons`, which the image fills from `extensions/signed/` |
 | `XOXD_CHROME_EXTENSION_URL` | The extension's chromewebstore.google.com page, for "Add to Chrome". The same rules |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
@@ -309,8 +310,20 @@ to make this the browser's search engine.
 - `extensions/` holds the Firefox and Chrome packages: a manifest and icons
   each, `chrome_settings_overrides.search_provider` with `is_default`.
   `extensions/README.md` has the store text and the steps only Jess can do.
-  The buttons show when the two variables above are set.
-- `//tests:default_engine_test` and `//tests:extensions_test` hold this.
+  The buttons show when the two store variables above are set.
+- Jess, December 10 2026, on the stores: "Chrome Web Store" and "Firefox,
+  self-hosted". Mozilla signs the Firefox add-on unlisted, and this image
+  serves it: `/addons/firefox/<name>.xpi` as `application/x-xpinstall` and
+  `/addons/firefox/updates.json`, built from the files in
+  `extensions/signed/` (`xoxd_search/addons.py`). With no signed file both
+  answer 404. The add-on id `great-falls-metasearch@xoxd.ai` can never
+  change.
+- The icons are the xoxd.ai heron (Jess: "xoxd.ai heron").
+  `tools/build_icons.py` draws them and `theme/icons/NOTICE` credits the
+  drawing. `tools/package_extensions.py` builds the two zips the same way
+  every time. The zips are never committed.
+- `//tests:default_engine_test`, `//tests:extensions_test` and
+  `//tests:addons_test` hold this.
   Flask is not in the test environment. The test runs the bodies of
   `opensearch()` and `default_search()` from `webapp.py` with stand-ins for
   `render`, `url_for` and the request. The URL map and `webapp.render()`

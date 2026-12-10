@@ -118,6 +118,7 @@ from xoxd_search.marks import MARKS as XOXD_MARKS, NOT_AFFILIATED as XOXD_NOT_AF
 from xoxd_search.stage import context as xoxd_stage_context
 from xoxd_search.suggest import opensearch_reply as xoxd_opensearch_reply
 from xoxd_search import default_engine as xoxd_default_engine
+from xoxd_search import addons as xoxd_addons
 from searx import favicons
 
 from searx.valkeydb import initialize as valkey_initialize
@@ -942,6 +943,18 @@ def default_search():
             sxng_request.preferences.get_value('locale'), url_for('index', _external=True)
         ),
     )
+
+
+@app.route('/addons/firefox/<name>', methods=['GET'])
+def xoxd_firefox_addon(name):
+    """The self-hosted Firefox add-on (TIN-9053): the signed .xpi as
+    application/x-xpinstall, so Firefox offers to install it, and
+    updates.json, built from the signed files present. With none, 404."""
+    found = xoxd_addons.serve(name, xoxd_addons.addon_dir())
+    if found is None:
+        return Response('Not Found', status=404, mimetype='text/plain')
+    body, mimetype, cache = found
+    return Response(response=body, status=200, mimetype=mimetype, headers={'Cache-Control': cache})
 
 
 @app.route('/autocompleter', methods=['GET'])

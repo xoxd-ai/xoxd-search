@@ -436,3 +436,19 @@ def test_firefox_fallback_names_the_add_button_under_search_shortcuts():
     fallback = by["firefox"]["fallback"]
     assert "Search Shortcuts table" in fallback and "Add" in fallback
     assert "Default Search Engine" not in fallback
+
+
+def test_self_hosted_firefox_button_shows_only_with_the_signed_file(tmp_path):
+    # Jess, December 10 2026: "Firefox, self-hosted". The button points at the
+    # signed file on this host, and only while the image has that file.
+    url = "https://search.xoxd.ai/addons/firefox/great-falls-metasearch-1.0.0.xpi"
+    env = {"XOXD_FIREFOX_ADDON_URL": url, "XOXD_ADDON_DIR": str(tmp_path)}
+    html = guide_page(env)
+    assert "Add to Firefox" not in html and "xoxd-engine__store" not in html
+
+    (tmp_path / "great-falls-metasearch-1.0.0.xpi").write_bytes(b"PK\x03\x04")
+    html = guide_page(env)
+    firefox = html[html.index('id="guide-firefox"') : html.index('id="guide-chrome"')]
+    assert f'<a class="button xoxd-engine__store-button" href="{url}" rel="noopener">Add to Firefox</a>' in firefox
+    assert "Firefox asks you to allow this site to add it, then to confirm the change." in firefox
+    assert "Add to Chrome" not in html

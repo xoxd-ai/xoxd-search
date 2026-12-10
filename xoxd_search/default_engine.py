@@ -27,6 +27,9 @@ from __future__ import annotations
 
 import os
 import typing as t
+from pathlib import Path
+
+from xoxd_search import addons
 
 # The OpenSearch 1.1 spec caps ShortName at 16 characters, and the page's
 # <link rel="search"> title must match it (MDN, OpenSearch description
@@ -40,19 +43,23 @@ KEYWORD = "gf"
 SEARCH_PATH = "/search?q="
 SUGGEST_PATH = "/autocompleter?q="
 
-# Icons drawn from the fork's favicon art (theme/icons/NOTICE), served under
-# the theme's static path. Firefox refuses a remote OpenSearch icon over 10
+# Icons drawn from the xoxd.ai heron (theme/icons/NOTICE, tools/build_icons.py),
+# served under the theme's static path. Firefox refuses a remote OpenSearch icon over 10
 # kilobytes (MDN).
 ICON_PATH = "/static/themes/simple/xoxd/icons/"
 ICONS = {16: "search-16.png", 64: "search-64.png"}
 
-# The store pages of the two extensions. Empty until the listings exist.
+# Where each extension's button points. Empty until a listing or a signed
+# file exists. Jess, December 10 2026: "Chrome Web Store" and "Firefox,
+# self-hosted", so the Firefox value is the signed file on this host.
 STORE_ENV = {
     "firefox": "XOXD_FIREFOX_ADDON_URL",
     "chrome": "XOXD_CHROME_EXTENSION_URL",
 }
 # A store address must be on its store's host, so a typo in the Deployment
-# never sends a visitor elsewhere.
+# never sends a visitor elsewhere. Firefox also takes a signed file that this
+# host serves and has (addons.is_self_hosted). No other address on
+# search.xoxd.ai counts.
 STORE_PREFIX = {
     "firefox": "https://addons.mozilla.org/",
     "chrome": "https://chromewebstore.google.com/",
@@ -93,6 +100,7 @@ WORDS: dict[str, dict[str, t.Any]] = {
                 "lead": "Firefox can add this search from this page.",
                 "store_button": "Add to Firefox",
                 "store_note": "Firefox asks you to confirm the change.",
+                "self_note": "Firefox asks you to allow this site to add it, then to confirm the change.",
                 "steps": [
                     "Right-click the address bar at the top of this window. On a Mac, you can hold Control and click.",
                     "Choose Add “{name}”.",
@@ -218,16 +226,25 @@ def opensearch(base_url: str) -> dict[str, t.Any]:
     }
 
 
-def store_links(env: t.Mapping[str, str] | None = None) -> dict[str, str]:
-    """The store page of each extension, when the Deployment sets one on its
-    store's host. An empty or foreign value shows no button."""
+def store_links(env: t.Mapping[str, str] | None = None, addon_dir: Path | None = None) -> dict[str, str]:
+    """Where each extension's button points, when the Deployment sets an
+    address on its store's host, or for Firefox a signed file this host has.
+    An empty or foreign value, or a signed file that is not there, shows no
+    button."""
     env = os.environ if env is None else env
+    directory = addons.addon_dir(env) if addon_dir is None else addon_dir
     out = {}
     for browser, key in STORE_ENV.items():
         value = env.get(key, "").strip()
         if value.startswith(STORE_PREFIX[browser]):
             out[browser] = value
+        elif browser == "firefox" and addons.is_self_hosted(value, directory):
+            out[browser] = value
     return out
+
+
+def self_hosted(url: str) -> bool:
+    return url.startswith(addons.SITE + addons.ROUTE)
 
 
 def page_code(locale: str) -> str:
@@ -244,13 +261,15 @@ def links(locale: str) -> dict[str, t.Any]:
     return {"home": WORDS[code]["home_link"], "about": WORDS[code]["about_link"], "english": base != code}
 
 
-def context(locale: str, base_url: str, env: t.Mapping[str, str] | None = None) -> dict[str, t.Any]:
+def context(
+    locale: str, base_url: str, env: t.Mapping[str, str] | None = None, addon_dir: Path | None = None
+) -> dict[str, t.Any]:
     """What ``default_search.html`` and ``theme/xoxd-default-search.js`` need."""
     code = page_code(locale)
     base = (locale or "en").replace("_", "-").split("-")[0].lower()
     words = WORDS[code]
     fill = {"name": SHORT_NAME, "long": LONG_NAME}
-    stores = store_links(env)
+    stores = store_links(env, addon_dir)
     guides = []
     for key in ORDER:
         g = words["guides"][key]
@@ -265,7 +284,9 @@ def context(locale: str, base_url: str, env: t.Mapping[str, str] | None = None) 
                 "suggest": suggest_template(base_url, "%s") if g.get("suggest") else "",
                 "store": stores.get(key, ""),
                 "store_button": g.get("store_button", ""),
-                "store_note": g.get("store_note", ""),
+                "store_note": (
+                    g.get("self_note", "") if self_hosted(stores.get(key, "")) else g.get("store_note", "")
+                ),
             }
         )
     return {

@@ -5,7 +5,8 @@
 #   layer 1  whiteouts: the base's searx tree and its baked MiniLM model dir
 #   layer 2  the vendored SearXNG tree with the overlay (third_party/searxng/searx)
 #            and searx/version_frozen.py, which the whiteout removed from the base
-#   layer 3  xoxd_search (cache, embedding client, suggest, migrations)
+#   layer 3  xoxd_search (cache, embedding client, suggest, migrations) and
+#            the signed Firefox add-on in xoxd_addons/
 #   layer 4  the xoxd theme: stylesheets, typeahead, busy, save-link, stage and
 #            guide scripts, fonts, the home page photo and the search icons
 #
@@ -76,9 +77,20 @@ pkg_files(
     strip_prefix = strip_prefix.from_root(),
 )
 
+# The Mozilla-signed Firefox add-on (TIN-9053), served at /addons/firefox/
+# by xoxd_search/addons.py. Empty until the first unlisted signing.
+pkg_files(
+    name = "signed_addons",
+    srcs = ["//extensions:signed"],
+    prefix = APP + "/xoxd_addons",
+)
+
 pkg_tar(
     name = "xoxd_search_layer",
-    srcs = [":xoxd_search_files"],
+    srcs = [
+        ":signed_addons",
+        ":xoxd_search_files",
+    ],
 )
 
 pkg_files(

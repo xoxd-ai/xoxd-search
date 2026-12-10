@@ -38,9 +38,9 @@ filegroup(
     ],
 )
 
-# The search icons (TIN-9053), drawn from the fork's favicon art
-# (icons/NOTICE). opensearch.xml names two of them, and extensions/ carries
-# the same bytes.
+# The search icons (TIN-9053), drawn from the xoxd.ai heron (icons/NOTICE,
+# tools/build_icons.py). opensearch.xml names two of them, and extensions/
+# carries the same bytes.
 filegroup(
     name = "search_icons",
     srcs = [
@@ -50,6 +50,15 @@ filegroup(
         "icons/search-32.png",
         "icons/search-48.png",
         "icons/search-64.png",
+    ],
+)
+
+# The heron SVGs tools/build_icons.py renders from. Not in the image.
+filegroup(
+    name = "search_icon_sources",
+    srcs = [
+        "icons/heron-store.svg",
+        "icons/heron-tile.svg",
     ],
 )
 

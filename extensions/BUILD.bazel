@@ -1,12 +1,27 @@
 # The two search extensions (TIN-9053): a manifest and icons each, nothing
-# else. README.md holds the store text and the packaging commands.
+# else. README.md holds the store text and the owner steps, and
+# tools/package_extensions.py builds the upload zips.
 
 package(default_visibility = ["//visibility:public"])
+
+exports_files(["BUILD.bazel"])
 
 filegroup(
     name = "files",
     srcs = glob([
         "firefox/**",
         "chrome/**",
+        "store/**",
     ]) + ["README.md"],
+)
+
+# The Mozilla-signed Firefox add-on, one great-falls-metasearch-<version>.xpi
+# per version. The image serves them at /addons/firefox/ (xoxd_search/addons.py).
+# Empty until the first unlisted signing.
+filegroup(
+    name = "signed",
+    srcs = glob(
+        ["signed/great-falls-metasearch-*.xpi"],
+        allow_empty = True,
+    ),
 )

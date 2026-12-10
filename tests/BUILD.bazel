@@ -200,12 +200,29 @@ pytest_test(
     data = [
         "//extensions:files",
         "//theme:search_icons",
+        "//theme:search_icon_sources",
+        "//tools:build_icons.py",
+        "//tools:package_extensions.py",
     ],
+)
+
+pytest_test(
+    name = "addons_test",
+    size = "small",
+    src = "test_addons.py",
+    data = [
+        "//extensions:BUILD.bazel",
+        "//extensions:files",
+        "//image:BUILD.bazel",
+        "//third_party:searxng_searx",
+    ],
+    deps = ["//xoxd_search"],
 )
 
 test_suite(
     name = "all",
     tests = [
+        ":addons_test",
         ":brand_test",
         ":cache_test",
         ":default_engine_test",

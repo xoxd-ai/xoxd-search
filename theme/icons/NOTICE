@@ -1,11 +1,24 @@
 search-16.png, search-32.png, search-48.png, search-64.png and search-128.png
 
-Drawn from the fork's favicon art, SearXNG's mark at
-third_party/searxng/searx/static/themes/simple/img/favicon.svg (SearXNG,
-AGPL-3.0-or-later, https://github.com/searxng/searxng), with librsvg 2.57.1:
+Drawn from the xoxd.ai heron, the xoxd.ai site's own drawing of a great blue
+heron in flight. Its paths come byte for byte from src/lib/stage/stage.json,
+key "heron", in https://github.com/xoxd-ai/xoxd.ai at commit
+e815e5a2916d67c3d5369b34be177be497cf1e68. That repository is under the MIT
+License, copyright 2026 Jess Sullivan. The paper #020103 and ink #f7f3fc are
+those of its static/favicon.svg.
 
-  rsvg-convert -w N -h N favicon.svg -o search-N.png
+Jess, December 10 2026, Linear TIN-9053: "xoxd.ai heron", for the extension
+and the search description, so search and the site share one mark.
+
+tools/build_icons.py writes heron-tile.svg and heron-store.svg here and
+renders the PNGs with librsvg 2.57.1:
+
+  python3 tools/build_icons.py
 
 The OpenSearch description (opensearch.xml) names search-16.png and
-search-64.png. extensions/firefox/icons and extensions/chrome/icons carry
-the same bytes as icon-N.png. Linear TIN-9053.
+search-64.png. extensions/firefox/icons carries the same bytes as icon-N.png.
+extensions/chrome/icons does too, except icon-128.png, which is the padded
+Chrome Web Store icon, extensions/store/chrome-store-icon-128.png.
+
+The page favicon is still SearXNG's mark (AGPL-3.0-or-later),
+third_party/searxng/searx/static/themes/simple/img/favicon.svg.
