@@ -12,13 +12,28 @@ exports_files([
     "xoxd-suggest.js",
 ])
 
-# The home page stage (TIN-9053): the 1930s Great Falls photo and the Noto
-# Serif Display faces, each beside its credit or licence file.
+# The home page stage (TIN-9053): the sign-in's rotating photo set, the tool
+# plate, the chamber and city marks and the Noto Serif Display faces, each
+# beside its credit or licence file. Every file is listed by name, so a file
+# the page names and this list leaves out fails //tests:stage_test.
 filegroup(
     name = "stage_img",
     srcs = [
         "img/NOTICE",
+        "img/city-of-lewiston-logo.png",
         "img/great-falls-lewiston-1930s-1280.webp",
+        "img/hand-tools-plate-1922.jpg",
+        "img/lewiston-auburn-chamber-logo.png",
+        "img/unsplash-photo-1552316291-18b75845df4e-1000.webp",
+        "img/unsplash-photo-1552316291-18b75845df4e-1920.webp",
+        "img/unsplash-photo-1593132808462-578ca7a387d9-1000.webp",
+        "img/unsplash-photo-1593132808462-578ca7a387d9-1920.webp",
+        "img/unsplash-photo-1653778319142-9f9770acd03c-1000.webp",
+        "img/unsplash-photo-1653778319142-9f9770acd03c-1920.webp",
+        "img/unsplash-photo-1716488707773-ee0a81b424f5-1000.webp",
+        "img/unsplash-photo-1716488707773-ee0a81b424f5-1920.webp",
+        "img/unsplash-photo-1724770646663-2a806ed04ca4-1000.webp",
+        "img/unsplash-photo-1724770646663-2a806ed04ca4-1920.webp",
     ],
 )
 

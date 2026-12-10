@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from fakes import FakeDB, FakeGateway, axis  # noqa: E402
 
-from xoxd_search import cache  # noqa: E402
+from xoxd_search import cache, counters  # noqa: E402
 from xoxd_search.config import Config  # noqa: E402
 from xoxd_search.embed import EmbedClient  # noqa: E402
 
@@ -341,11 +341,18 @@ def test_a_per_visitor_plugin_neither_reads_nor_stores_a_row(monkeypatch):
     p = params()
     rc.store(p, [{"url": "https://old.test/", "engine": "bing"}], None)
     plugin = _load_plugin(monkeypatch, rc)
+    valkey_calls = []
+    monkeypatch.setattr(rc, "use_valkey", valkey_calls.append)
     reads = len(db.statements)
     search = _Search(fail=False, user_plugins=("pg_cache", "oa_doi_rewrite"))
     assert plugin.pre_search(None, search) is True  # the engines answer
     assert search.result_container.taken == []
     assert len(db.statements) == reads
+    # Not a lookup: neither a hit nor a miss, and the vector cache stays unset.
+    snap = rc.counters.snapshot()
+    assert snap[counters.PER_VISITOR] == 1
+    assert (snap[counters.EXACT_HIT], snap[counters.SEMANTIC_HIT], snap[counters.MISS]) == (0, 0, 0)
+    assert valkey_calls == []
     plugin.post_search(None, search)
     assert len(db.statements) == reads
     assert db.rows[p.key]["results"] == [{"url": "https://old.test/", "engine": "bing"}]

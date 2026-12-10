@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -64,6 +65,25 @@ def test_default_settings_register_pg_cache_and_keep_upstream_plugins():
         assert (ROOT / f"third_party/searxng/searx/plugins/{module}.py").is_file(), fqn
     assert "autocomplete" in data["search"]
     assert data["server"]["image_proxy"] in (True, False)
+
+
+def test_the_hand_written_plugins_match_the_upstream_plugin_modules():
+    # xoxd-search#13 review (TIN-9053). searx/settings.yml is an overlay file,
+    # so the tree holds no unmodified upstream copy to read the plugins block
+    # from. The file manifest records every upstream file at the pin, so the
+    # plugin modules upstream shipped are checked here without network.
+    # UPSTREAM_PLUGINS was compared by hand with upstream settings.yml at
+    # fd29de6c55, sha256 aff50d46, on December 10 2026.
+    vendor = json.loads((ROOT / "third_party/searxng.vendor.json").read_text())
+    assert "searx/settings.yml" in vendor["overlay_files"]
+    manifest = (ROOT / "third_party/searxng.upstream.sha256").read_text().splitlines()
+    shipped = sorted(
+        m.group(1)
+        for line in manifest
+        if (m := re.fullmatch(r"[0-9a-f]{64}  searx/plugins/([a-z][a-z0-9_]*)\.py", line))
+    )
+    assert shipped == sorted(fqn.split(".")[2] for fqn in UPSTREAM_PLUGINS)
+    assert "pg_cache" not in shipped
 
 
 def test_deployment_env_renders_the_bge_m3_config():

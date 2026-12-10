@@ -1,15 +1,23 @@
 {% extends "simple/base.html" %}
 {% from 'simple/icons.html' import icon_big %}
 {% block content %}
-{#- The home page stage (TIN-9053): the sign-in look. The photo is a CSS
-    background on a solid ground, under the mist. The heron's lane stays empty
-    until xoxd-stage.js flies it. With scripts off the stage and the form are
-    all there is. -#}
-<div class="xoxd-stage" aria-hidden="true"><div class="xoxd-stage__photo"></div><div class="xoxd-stage__mist"></div><div class="xoxd-heron-lane"></div></div>
+{#- The home page stage (TIN-9053): the sign-in look. The falls photo is a
+    CSS background on a solid ground, under the mist. xoxd-stage.js adds the
+    rest of the sign-in's rotating set beside it, the tool plate and the
+    heron. With scripts off the falls, the form and the marks are all there
+    is. -#}
+<div class="xoxd-stage" aria-hidden="true"><div class="xoxd-stage__photo"></div><div class="xoxd-stage__plate"></div><div class="xoxd-stage__mist"></div><div class="xoxd-heron-lane"></div></div>
 <div class="index">
     <div class="title"><h1>{{ xoxd_brand.DISPLAY_NAME }}</h1><p class="xoxd-credit">{{ xoxd_brand.CREDIT }}</p><p class="xoxd-phonetic" id="xoxd-phonetic"></p></div>
     {% include 'simple/simple_search.html' %}
 </div>
 <p class="xoxd-photo-credit"{% if xoxd_stage.english %} lang="en" dir="ltr"{% endif %}>{{ xoxd_stage.credit }}</p>
+{#- The chamber and city marks (xoxd_search/marks.py): "Chamber and city, no
+    state seal". Each links to its organization's home page. -#}
+<ul class="xoxd-marks">
+{% for mark in xoxd_marks %}
+  <li><a class="xoxd-mark xoxd-mark--{{ mark.ground }}" href="{{ mark.href }}" rel="noopener"><img src="{{ url_for('static', filename='xoxd/img/' + mark.file) }}" alt="{{ mark.alt }}" width="{{ mark.width }}" height="{{ mark.height }}" loading="lazy" decoding="async"></a></li>
+{% endfor %}
+</ul>
 <script type="application/json" id="xoxd-stage-data">{{ xoxd_stage.data|tojson }}</script>
 {% endblock %}

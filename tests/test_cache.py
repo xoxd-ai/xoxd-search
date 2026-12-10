@@ -789,9 +789,13 @@ def test_pause_counters_are_exact_under_threads():
     import threading
 
     down = FakeGateway({}, fail=True)
-    emb = EmbedClient(Config(embed_url=URL), transport=down, clock=lambda: 0.0)
+    # Eight slots and a text of each thread's own, so no call is skipped or
+    # shared and each of the 1600 reaches the gateway.
+    emb = EmbedClient(Config(embed_url=URL, embed_max_inflight=8), transport=down, clock=lambda: 0.0)
     emb.PAUSE_AFTER = 10**9  # count only
-    threads = [threading.Thread(target=lambda: [emb.embed("q") for _ in range(200)]) for _ in range(8)]
+    threads = [
+        threading.Thread(target=lambda i=i: [emb.embed(f"q{i}") for _ in range(200)]) for i in range(8)
+    ]
     for th in threads:
         th.start()
     for th in threads:

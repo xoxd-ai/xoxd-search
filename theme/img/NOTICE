@@ -1,12 +1,99 @@
-great-falls-lewiston-1930s-1280.webp
+The pictures of the search.xoxd.ai home page (TIN-9053)
+=======================================================
 
-Public domain. Copied byte for byte from the xoxd.ai sign-in theme,
-xoxd-ai/xoxd.ai 05800d19feb562652fc65e791a8c1898fe722084,
-keycloak/themes/xoxd/login/resources/img/great-falls-lewiston-1930s-1280.webp,
-which takes it from xoxd.ai static/media/great-falls-lewiston-1930s-1280.webp,
-ledger row great-falls-old-man in src/lib/evidence/public-records.ts.
+Jess, December 10, 2026: the home page takes the sign-in's full rotating
+background set, "The sign-in set, as is", and the chamber and city marks,
+"Chamber and city, no state seal". Every file here is served from the image.
+The page loads no picture from another host.
 
-The credit the page prints beside it is the sign-in catalogue's credit.falls
-(xoxd_search/stage.py CREDIT), in English:
+The sign-in is xoxd-ai/xoxd.ai 05800d19feb562652fc65e791a8c1898fe722084,
+keycloak/themes/xoxd/login/resources/. Its SLIDES list in js/xoxd.js gives
+the set and its order. The page credits each picture while it shows, in the
+words of the sign-in catalogue (xoxd_search/stage.py).
 
-The Falls and Old Man, Auburn and Lewiston, Maine. Tichnor Brothers Collection, Boston Public Library, public domain.
+
+The rotating set, in the sign-in's order
+----------------------------------------
+
+The page opens on slide 3, the falls, and then turns every 14 seconds.
+
+1. unsplash-photo-1653778319142-9f9770acd03c-1920.webp, 283146 bytes
+   unsplash-photo-1653778319142-9f9770acd03c-1000.webp, 90098 bytes
+   Photo by Thomas Dewey on Unsplash, https://unsplash.com/@kellybrookme
+
+2. unsplash-photo-1593132808462-578ca7a387d9-1920.webp, 1309470 bytes
+   unsplash-photo-1593132808462-578ca7a387d9-1000.webp, 384938 bytes
+   Photo by Mark McGregor on Unsplash, https://unsplash.com/@mmcgregor
+
+3. great-falls-lewiston-1930s-1280.webp, 166876 bytes
+   Public domain. Copied byte for byte from the sign-in theme's
+   img/great-falls-lewiston-1930s-1280.webp, which takes it from xoxd.ai
+   static/media/great-falls-lewiston-1930s-1280.webp, ledger row
+   great-falls-old-man in src/lib/evidence/public-records.ts. Source:
+   https://www.digitalcommonwealth.org/search/commonwealth:5t34tc98g, "Public
+   domain / no known copyright restrictions (collection record)". Tichnor
+   Brothers Collection no. 69902. The credit the page prints is the
+   catalogue's credit.falls, in English:
+   The Falls and Old Man, Auburn and Lewiston, Maine. Tichnor Brothers Collection, Boston Public Library, public domain.
+
+4. unsplash-photo-1716488707773-ee0a81b424f5-1920.webp, 239912 bytes
+   unsplash-photo-1716488707773-ee0a81b424f5-1000.webp, 87288 bytes
+   Photo by Mark Raptapolus on Unsplash, https://unsplash.com/@mraptap
+
+5. unsplash-photo-1552316291-18b75845df4e-1920.webp, 328172 bytes
+   unsplash-photo-1552316291-18b75845df4e-1000.webp, 67370 bytes
+   Photo by Laurynas Me on Unsplash, https://unsplash.com/@laurynasm
+
+6. unsplash-photo-1724770646663-2a806ed04ca4-1920.webp, 789966 bytes
+   unsplash-photo-1724770646663-2a806ed04ca4-1000.webp, 234234 bytes
+   Photo by Jisca Lucia on Unsplash, https://unsplash.com/@wanderlandjournal
+
+The five Unsplash pictures are under the Unsplash License,
+https://unsplash.com/license. The sign-in has no copy of them: it loads
+each from images.unsplash.com. These files are the bytes that address served
+on December 10, 2026, for the sign-in's own request of each photo:
+https://images.unsplash.com/<photo>?auto=format&fit=crop&w=<1920 or 1000>&q=70,
+asked for as WebP. The sign-in uses the 1000 pixel width at 48rem and under,
+and so does this page. The sign-in's code records a track_download call for
+each photo on November 28, 2026 (TIN-8064). The credit the page prints is
+the catalogue's credit.photo, "Photo by {0} on {1}", in the page's language,
+with the photographer and Unsplash each a link.
+
+
+The tool plate
+--------------
+
+hand-tools-plate-1922.jpg, 705176 bytes
+Public domain. Copied byte for byte from the sign-in theme's
+img/hand-tools-plate-1922.jpg, ledger row hand-tools-plate-1922. Hand tools
+plate from Louis M. Roehl, Manual Training for the Rural Schools (1922),
+digitized by Internet Archive Book Images and the Library of Congress.
+Source: https://commons.wikimedia.org/wiki/File:Manual_training_for_the_rural_schools;_a_group_of_farm_and_farm_home_woodworking_problems_(1922)_(14781178044).jpg,
+"Public domain / no known copyright restrictions (Wikimedia Commons record)".
+It is a faint overlay at the lower corner, as on the sign-in, not a slide.
+
+
+The marks
+---------
+
+lewiston-auburn-chamber-logo.png, 14486 bytes,
+sha256 188c3191970faa8d220c89e4d21d76a21df0eae06c73a44463203caafa1330a2
+The Lewiston Auburn Metropolitan Chamber of Commerce logo, the chamber's
+mark. Fetched once on December 10, 2026, from
+https://lametrochamber.com/wp-content/uploads/2021/01/LAMCC_Logo_Horiz_CMYK.png
+and kept byte for byte. No licence or brand terms were found on the
+chamber's site. It is shown by Jess's decision of December 10, 2026. The
+chamber's permission is still to be confirmed.
+
+city-of-lewiston-logo.png, 5857 bytes,
+sha256 724adcaba80ea3fb39a6cec9aa770c4b6b9640fa7ce9b2427a3b6875791466c4
+The City of Lewiston, Maine logo, the city's mark: the 2021 logo the city's
+site captions "Lewiston's Official Logo". The site serves no seal file.
+Fetched once on December 10, 2026, from
+https://www.lewistonmaine.gov/ImageRepository/Document?documentId=19732
+and kept byte for byte. No licence or brand terms were found on the city's
+site. It is shown by Jess's decision of December 10, 2026. The city's
+permission is still to be confirmed.
+
+Neither the chamber nor the city runs this site or has endorsed it. No
+Maine state seal is shown.

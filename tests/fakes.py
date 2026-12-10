@@ -237,7 +237,9 @@ class FakeValkey:
         if key in self.strings:
             return self.strings[key].encode()
         hit = self.data.get(key)
-        return hit[1].encode() if hit else None
+        if not hit:
+            return None
+        return hit[1] if isinstance(hit[1], bytes) else hit[1].encode()
 
     def set(self, key, value, nx=False):
         if nx and key in self.strings:
@@ -289,16 +291,25 @@ class FakePipeline:
 
 
 class FakeGateway:
-    """The models-switch /v1/embeddings route, answering from a table."""
+    """The models-switch /v1/embeddings route, answering from a table.
+
+    ``refuse`` is a list of ``(status, retry_after)`` the next calls answer
+    with, as the switch does past the caller row's caps."""
 
     def __init__(self, table: dict[str, list[float]], fail: bool = False):
         self.table = table
         self.fail = fail
+        self.refuse: list[tuple[int, float | None]] = []
         self.requests: list[tuple[str, dict, dict]] = []
 
     def __call__(self, url, body, headers, timeout):
         payload = json.loads(body)
         self.requests.append((url, payload, headers))
+        if self.refuse:
+            from xoxd_search.embed import GatewayRefused
+
+            status, retry_after = self.refuse.pop(0)
+            raise GatewayRefused(status, retry_after)
         if self.fail:
             raise TimeoutError("gateway timed out")
         vec = self.table[payload["input"][0]]

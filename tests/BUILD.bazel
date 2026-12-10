@@ -19,6 +19,17 @@ pytest_test(
 )
 
 pytest_test(
+    name = "embed_client_test",
+    size = "small",
+    src = "test_embed_client.py",
+    data = ["//third_party:searxng_searx"],
+    deps = [
+        ":fakes",
+        "//xoxd_search",
+    ],
+)
+
+pytest_test(
     name = "latency_test",
     size = "small",
     src = "test_latency.py",
@@ -53,6 +64,7 @@ pytest_test(
     data = [
         "//theme:xoxd-savelink.js",
         "//third_party:searxng_searx",
+        "//third_party:vendor_meta",
     ],
     deps = ["//xoxd_search"],
 )
@@ -147,6 +159,7 @@ pytest_test(
     size = "small",
     src = "test_stage.py",
     data = [
+        "//image:BUILD.bazel",
         "//theme:searxng-xoxd.css",
         "//theme:stage_files",
         "//third_party:searxng.vendor.json",
@@ -165,6 +178,7 @@ test_suite(
     tests = [
         ":brand_test",
         ":cache_test",
+        ":embed_client_test",
         ":engines_test",
         ":image_test",
         ":latency_test",

@@ -211,3 +211,13 @@ def test_no_about_page_keeps_the_profile_or_logs_line():
         labels = {" ".join(label.split()) for label in found}
         targets = set(re.findall(r"^\[([^\]]+)\]:", text, flags=re.M))
         assert labels <= targets, (locale, sorted(labels - targets))
+
+
+def test_mark_credits_follow_house_punctuation():
+    from xoxd_search import marks
+
+    lines = [m["credit"] for m in marks.MARKS] + [marks.NOT_AFFILIATED] + [m["alt"] for m in marks.MARKS]
+    for value in lines:
+        assert value.strip() == value
+        for bad in ("—", " – ", " -- ", ";"):
+            assert bad not in value, (value, bad)

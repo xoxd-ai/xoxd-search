@@ -22,6 +22,7 @@ import typing as t
 import searx.valkeydb
 from searx.plugins import Plugin, PluginInfo
 
+from xoxd_search import counters as ctr
 from xoxd_search import migrate, runtime
 from xoxd_search.cache import Fresh, SearchParams, restore_results, serialize_results
 
@@ -83,13 +84,20 @@ class SXNGPlugin(Plugin):
         params = SearchParams.from_search_query(search.search_query)
         # Count this client once among the askers of this exact text; the
         # typeahead offers a query only after enough distinct clients.
-        counter = runtime.client_counter(searx.valkeydb.client())
+        valkey = searx.valkeydb.client()
+        counter = runtime.client_counter(valkey)
         if counter is not None:
             counter.record(params.query, getattr(request, "remote_addr", None))
         if per_visitor(search):
+            # Not a lookup, so neither a hit nor a miss. The vector cache and
+            # the store stay untouched.
+            cache.counters.add(ctr.PER_VISITOR)
             search._pg_cache_hit = False  # pylint: disable=protected-access
             search._xoxd_skip_store = True  # pylint: disable=protected-access
             return True
+        # Query vectors are shared through Valkey, so a repeat on the other
+        # pod needs no embed call. Without Valkey every lookup embeds.
+        cache.use_valkey(valkey)
         try:
             found = cache.lookup(params)
         except Exception as exc:  # pylint: disable=broad-except

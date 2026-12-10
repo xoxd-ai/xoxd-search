@@ -35,5 +35,13 @@
   | <a href="{{ link }}">{{ _(title) }}</a>
   {% endfor %}
 </p>
+{#- The marks on the home page (xoxd_search/marks.py): whose each one is,
+    where the file came from and on whose decision it shows. -#}
+<div class="xoxd-marks-credit">
+{% for mark in xoxd_marks %}
+  <p>{{ mark.credit }}</p>
+{% endfor %}
+  <p>{{ xoxd_not_affiliated }}</p>
+</div>
 {% endif %}
 {% endblock %}
