@@ -618,3 +618,164 @@ form.xoxd-busy #send_search::after {
 	font-size: 0.85rem;
 	color: var(--color-result-url-font);
 }
+
+/* Make this your search engine (/default-search, TIN-9053). Every guide
+ * shows with scripts off. xoxd-default-search.js adds xoxd-engine--one and
+ * hides every guide but the chosen one. */
+.xoxd-engine {
+	max-width: 44rem;
+	margin: 0 auto;
+	padding: 0 1rem 1rem;
+}
+
+.xoxd-engine h1 {
+	font-size: 1.6rem;
+	margin: 1rem 0 0.5rem;
+}
+
+.xoxd-engine__detected {
+	font-weight: bold;
+}
+
+.xoxd-engine__pick {
+	margin: 1.25rem 0;
+}
+
+.xoxd-engine__pick-label {
+	font-size: 1rem;
+	margin: 0 0 0.5rem;
+}
+
+.xoxd-engine__pick ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.xoxd-engine__pick a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.25rem;
+	padding: 0.25rem 0.75rem;
+	border: var(--default-border-width, 1px) solid var(--color-result-border);
+	color: var(--color-base-font);
+	text-decoration: none;
+}
+
+.xoxd-engine__pick a:hover {
+	border-color: var(--color-categories-item-border-selected);
+	color: var(--color-categories-item-selected-font);
+}
+
+.xoxd-engine__pick a[aria-current='true'] {
+	border-color: var(--color-categories-item-border-selected);
+	color: var(--color-categories-item-selected-font);
+	font-weight: bold;
+}
+
+.xoxd-engine__guide {
+	margin: 1.5rem 0;
+	padding: 1rem 1.25rem;
+	border: var(--default-border-width, 1px) solid var(--color-result-border);
+	background: var(--color-result-background);
+}
+
+.xoxd-engine--one .xoxd-engine__guide {
+	margin-top: 0;
+}
+
+.xoxd-engine__guide h2 {
+	font-size: 1.25rem;
+	margin: 0 0 0.5rem;
+}
+
+.xoxd-engine__steps {
+	margin: 0.75rem 0;
+	padding-inline-start: 1.5rem;
+}
+
+.xoxd-engine__steps li {
+	margin: 0.4rem 0;
+	line-height: 1.5;
+}
+
+.xoxd-engine__store {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.75rem;
+}
+
+.xoxd-engine__store-button {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.25rem;
+	padding: 0.25rem 1rem;
+	background: var(--color-btn-background);
+	color: var(--color-btn-font);
+	text-decoration: none;
+}
+
+.xoxd-engine__copy {
+	margin: 0.75rem 0;
+}
+
+.xoxd-engine__copy label {
+	display: block;
+	margin-bottom: 0.25rem;
+	font-size: 0.9rem;
+	color: var(--color-result-url-font);
+}
+
+.xoxd-engine__copy-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.xoxd-engine__copy-row input {
+	flex: 1 1 16rem;
+	min-width: 0;
+	padding: 0.4rem 0.5rem;
+	font-family: var(--typo-heading--font-family);
+	font-size: 0.9rem;
+	color: var(--color-search-font);
+	background: var(--color-search-background);
+	border: var(--default-border-width, 1px) solid var(--color-search-border);
+}
+
+.xoxd-engine__other {
+	margin: 2rem 0 0;
+	color: var(--color-result-url-font);
+}
+
+.xoxd-engine-about {
+	margin: 1.5rem 0 0;
+}
+
+/* Phones: every target on the guide page reaches 44 pixels. */
+@media screen and (max-width: 600px) {
+	.xoxd-engine__pick a,
+	.xoxd-engine__store-button,
+	.xoxd-engine__copy-row input,
+	.xoxd-engine__copy-row button {
+		min-height: 44px;
+	}
+
+	.xoxd-engine__pick a {
+		min-width: 44px;
+	}
+
+	.xoxd-engine__copy-row input {
+		flex-basis: 100%;
+	}
+
+	.xoxd-engine-about a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
+}

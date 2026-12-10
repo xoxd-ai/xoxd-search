@@ -18,7 +18,7 @@ import jinja2
 import markupsafe
 import pytest
 
-from xoxd_search import brand, marks, stage
+from xoxd_search import brand, default_engine, marks, stage
 
 ROOT = Path(__file__).absolute().parents[1]
 SEARX = ROOT / "third_party/searxng/searx"
@@ -122,6 +122,8 @@ def render(template_name: str, endpoint: str, errors=(), **extra) -> str:
         xoxd_brand=brand.PAGE_STRINGS,
         xoxd_marks=marks.MARKS,
         xoxd_not_affiliated=marks.NOT_AFFILIATED,
+        xoxd_engine_name=default_engine.SHORT_NAME,
+        xoxd_engine_links=default_engine.links("en"),
         client_settings="",
         method="GET",
         current_language="auto",

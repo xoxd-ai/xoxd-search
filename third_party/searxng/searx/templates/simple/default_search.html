@@ -1,0 +1,71 @@
+{% extends 'simple/page_with_header.html' %}
+{#- xoxd-search overlay (TIN-9053): Make this your search engine. One guide
+    per browser, every guide in the markup, so the page works with scripts
+    off. theme/xoxd-default-search.js reads the user agent in the browser,
+    shows that browser's guide first and the others one tap away. It makes no
+    request and stores nothing. The words are xoxd_search/default_engine.py,
+    English only until the translation pass. An extension button shows only
+    when its store address is set. -#}
+{% set words = xoxd_engine.words %}
+{% block title %}{{ words.title }} - {% endblock %}
+{% block linkto_donate %}{% endblock %}
+{% block content %}
+<div class="xoxd-engine"{% if xoxd_engine.english %} lang="en" dir="ltr"{% endif %}>
+  <h1 id="xoxd-engine-title">{{ words.title }}</h1>
+  <p>{{ words.intro }}</p>
+  <p class="xoxd-engine__detected" id="xoxd-engine-detected" hidden data-template="{{ words.detected }}"></p>
+  <nav class="xoxd-engine__pick" aria-labelledby="xoxd-engine-pick">
+    <h2 id="xoxd-engine-pick" class="xoxd-engine__pick-label">{{ words.pick }}</h2>
+    <ul>
+{% for guide in xoxd_engine.guides %}
+      <li><a href="#guide-{{ guide.id }}" data-guide="{{ guide.id }}">{{ guide.browser }}</a></li>
+{% endfor %}
+    </ul>
+  </nav>
+{% for guide in xoxd_engine.guides %}
+  <section class="xoxd-engine__guide" id="guide-{{ guide.id }}" aria-labelledby="guide-{{ guide.id }}-title" tabindex="-1">
+    <h2 id="guide-{{ guide.id }}-title">{{ guide.browser }}</h2>
+    <p>{{ guide.lead }}</p>
+{% if guide.store %}
+    <p class="xoxd-engine__store"><a class="button xoxd-engine__store-button" href="{{ guide.store }}" rel="noopener">{{ guide.store_button }}</a> {{ words.one_click }} {{ guide.store_note }}</p>
+{% endif %}
+    <ol class="xoxd-engine__steps" aria-label="{{ words.steps_label }}, {{ guide.browser }}">
+{% for step in guide.steps %}
+      <li>{{ step }}</li>
+{% endfor %}
+    </ol>
+{% if guide.fallback %}
+    <p>{{ guide.fallback }}</p>
+{% endif %}
+{% if guide.template %}
+    <div class="xoxd-engine__copy">
+      <label for="copy-{{ guide.id }}">{{ words.address_label }}</label>
+      <div class="xoxd-engine__copy-row">
+        <input type="text" id="copy-{{ guide.id }}" readonly value="{{ guide.template }}" spellcheck="false">
+        <button type="button" class="button" hidden aria-live="polite" data-copy="copy-{{ guide.id }}" data-copied-text="{{ words.copied_button }}">{{ words.copy_button }}</button>
+      </div>
+    </div>
+{% endif %}
+{% if guide.suggest %}
+    <div class="xoxd-engine__copy">
+      <label for="copy-{{ guide.id }}-suggest">{{ words.suggest_label }}</label>
+      <div class="xoxd-engine__copy-row">
+        <input type="text" id="copy-{{ guide.id }}-suggest" readonly value="{{ guide.suggest }}" spellcheck="false">
+        <button type="button" class="button" hidden aria-live="polite" data-copy="copy-{{ guide.id }}-suggest" data-copied-text="{{ words.copied_button }}">{{ words.copy_button }}</button>
+      </div>
+    </div>
+{% endif %}
+  </section>
+{% endfor %}
+  <div class="xoxd-engine__other">
+    <p>{{ words.other }}</p>
+    <div class="xoxd-engine__copy">
+      <label for="copy-other">{{ words.address_label }}</label>
+      <div class="xoxd-engine__copy-row">
+        <input type="text" id="copy-other" readonly value="{{ xoxd_engine.template }}" spellcheck="false">
+        <button type="button" class="button" hidden aria-live="polite" data-copy="copy-other" data-copied-text="{{ words.copied_button }}">{{ words.copy_button }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Great Falls Metasearch">
+  <g transform="translate(16 16) scale(0.75)">
+  <!-- tools/build_icons.py: the xoxd.ai heron, xoxd-ai/xoxd.ai src/lib/stage/stage.json at e815e5a2, MIT -->
+  <rect x="1" y="1" width="126" height="126" rx="23.00" fill="#020103" stroke="#5a5163" stroke-width="2"/>
+  <g transform="translate(-16.959 63.751) scale(0.65665) rotate(-28)" fill="#f7f3fc">
+    <path opacity="0.5" d="M134 52 C140 40 144 28 144 18 C134 8 120 0 104 -6 L102 -1 L95 -1 L95 4 L88 6 C98 22 110 38 122 53 Z"/>
+    <path d="M76 61 L10 65.4 L9.4 67 L76 64.4 Z"/>
+    <path d="M74 63 L14 70.4 L13.8 72 L74 66 Z"/>
+    <path d="M66 58 C78 51 104 48 124 49 C136 50 144 53 147 58 C148 64 142 68 130 69 C110 71 88 69 72 65 L62 63 Z"/>
+    <path d="M136 54 C144 47 154 44 162 44 C168 44 172 46 174 49 L206 53.6 L174 55 C170 62 164 70 154 72 C146 73 140 70 138 64 Z"/>
+    <path d="M164 44.6 C158 41.6 151 41.2 146 42.6 C152 42.6 157 44 160 46 Z"/>
+    <path d="M126 55 C130 42 132 28 128 18 C116 6 98 -4 80 -12 L78 -6 L70 -6 L70 0 L62 2 C72 22 84 40 98 57 Z"/>
+  </g>
+  </g>
+</svg>
