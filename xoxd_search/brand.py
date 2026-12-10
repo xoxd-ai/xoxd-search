@@ -30,9 +30,6 @@ ABOUT = "Great Falls Metasearch is run by xoxd.ai in Lewiston, Maine."
 # Jess, edc04c4a. ``engines_notice`` fills in n and total.
 ENGINES_NOTICE = "{n} of {total} search engines did not answer."
 
-# Jess, edc04c4a, footer on every page.
-FOOTER = "Backend infrastructure may include offsite burst compute provided by Modal Labs and GCP."
-
 # DRAFT. Placeholder, not rendered. Its place is the About page, after the
 # page text, where the upstream promises of no stored search data and no
 # third-party sharing stood. It makes no retention claim: the full statement
@@ -52,7 +49,6 @@ DRAFTS = frozenset({"STORAGE_NOTE", "BUSY_LINE"})
 PAGE_STRINGS = {
     "DISPLAY_NAME": DISPLAY_NAME,
     "CREDIT": CREDIT,
-    "FOOTER": FOOTER,
 }
 
 SOURCES = {
@@ -61,7 +57,6 @@ SOURCES = {
     "MOTTO": "TIN-8889 edc04c4a 'No motto'",
     "ABOUT": "TIN-8889 edc04c4a 'One line for now', the option's line",
     "ENGINES_NOTICE": "TIN-8889 edc04c4a '{n} of {total} search engines did not answer.'",
-    "FOOTER": "TIN-8889 edc04c4a 'Translator and search, your words', the option's sentence",
     "STORAGE_NOTE": "TIN-8889 e280c60f 'Remove promises now'; placeholder, no retention claim",
     "BUSY_LINE": "TIN-8889 e280c60f 'One page, busy sign'; placeholder",
 }

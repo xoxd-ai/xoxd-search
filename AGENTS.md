@@ -135,8 +135,8 @@ connection to the switch and sends `Host: models.xoxd.ai`
 
 `xoxd_search/brand.py` holds Jess's wording from TIN-8889 `edc04c4a`: the name
 "Great Falls Metasearch" with the credit "courtesy of xoxd.ai", no motto, the
-engines notice "{n} of {total} search engines did not answer.", the About line
-and the footer line on Modal Labs and GCP. The tab title and the wordmark show
+engines notice "{n} of {total} search engines did not answer." and the About
+line. The tab title and the wordmark show
 the name, whatever the deploy's `instance_name` says. Two lines stay DRAFT
 placeholders (TIN-8889 `e280c60f`): the storage note after the About text and
 the busy line. Neither states what the service keeps. Neither renders:
@@ -181,10 +181,9 @@ row", "Follow the device" and the four extras.
   and About. The upstream "Powered by SearXNG" row is gone. Its credit, the
   Source code link, the issue tracker and the deploy's optional links are
   on the About page, in `info.html`. SearXNG is AGPL-3.0-or-later, and that
-  link is the source offer. Under the row stays Jess's footer sentence from
-  `xoxd_search/brand.py` (TIN-8889 `edc04c4a`): "Backend infrastructure may
-  include offsite burst compute provided by Modal Labs and GCP." Nothing else
-  of the upstream footer is left.
+  link is the source offer. Jess removed the sentence on Modal Labs and GCP
+  that stood under the row (December 10 2026, TIN-9053). Nothing else of the
+  upstream footer is left.
 - The photo is public domain (`theme/img/NOTICE`). Noto Serif Display is SIL
   OFL 1.1 (`theme/fonts/OFL-NotoSerifDisplay.txt`). The mono face is the
   existing `third_party/xoxd_theme` FiraCode, the same bytes as the
