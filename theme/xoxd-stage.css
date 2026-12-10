@@ -1,8 +1,8 @@
 /* search.xoxd.ai home page: the sign-in look (TIN-9053).
  *
  * Adapted from the sign-in theme, xoxd-ai/xoxd.ai 05800d19
- * keycloak/themes/xoxd/login/resources/css/xoxd.css: one full-bleed photo
- * under a deep mist, words carried by a soft halo with no box behind them,
+ * keycloak/themes/xoxd/login/resources/css/xoxd.css: the rotating photo set
+ * and the tool plate under a deep mist, words carried by a soft halo with no box behind them,
  * the phonetic line, the translate control and the heron. head_extra.html
  * links this file on the home page only, and every rule is scoped to
  * body.index_endpoint, so the results and every other page keep the plain
@@ -97,6 +97,42 @@
 	-webkit-mask-image: linear-gradient(180deg, black 0%, black 48%, color-mix(in srgb, black 55%, transparent) 74%, transparent 100%);
 	mask-image: linear-gradient(180deg, black 0%, black 48%, color-mix(in srgb, black 55%, transparent) 74%, transparent 100%);
 }
+/* The rotating set (xoxd-stage.js, the sign-in's SLIDES). The script makes
+ * the falls photo the first slide and adds the others beside it, each with
+ * its picture set inline only when it is about to show. A slide fades in over
+ * 2.4 seconds and drifts slowly while it shows, as on the sign-in. */
+.index_endpoint .xoxd-slide {
+	position: absolute;
+	inset: 0;
+	background-size: cover;
+	background-position: center 40%;
+	background-repeat: no-repeat;
+	opacity: 0;
+	filter: saturate(0.7) brightness(0.92) contrast(1.04);
+	-webkit-mask-image: linear-gradient(180deg, black 0%, black 48%, color-mix(in srgb, black 55%, transparent) 74%, transparent 100%);
+	mask-image: linear-gradient(180deg, black 0%, black 48%, color-mix(in srgb, black 55%, transparent) 74%, transparent 100%);
+}
+.index_endpoint .xoxd-slide.is-active {
+	opacity: 1;
+}
+/* The 1922 hand-tools plate, feathered into the ground at the far lower
+ * corner. The script sets data-plate once the page has loaded, so the plate
+ * is not part of the first paint. */
+.index_endpoint .xoxd-stage__plate {
+	position: absolute;
+	inset-inline-end: -8vw;
+	bottom: -10vh;
+	width: min(88vw, 58rem);
+	aspect-ratio: 3280 / 2372;
+	filter: grayscale(1) invert(1) contrast(0.9);
+	mix-blend-mode: screen;
+	opacity: 0.12;
+	-webkit-mask-image: radial-gradient(ellipse at 55% 55%, black 12%, transparent 68%);
+	mask-image: radial-gradient(ellipse at 55% 55%, black 12%, transparent 68%);
+}
+.index_endpoint .xoxd-stage[data-plate] .xoxd-stage__plate {
+	background: url('img/hand-tools-plate-1922.jpg') center / cover no-repeat;
+}
 /* The mist. The photo is clearest at the top and sinks into the ground as the
  * page goes down, through a burgundy middle, with a soft pool under the name
  * and the box. Every stop is a slow one, so there is no edge to see. */
@@ -180,17 +216,58 @@
 :root[data-theme='xoxd'] body.index_endpoint footer a {
 	color: var(--xoxd-stage-ink);
 }
+:root[data-theme='xoxd'] body.index_endpoint .xoxd-footer-row {
+	border-top-color: transparent;
+}
 
-/* The photo credit: plain words with a halo, no box. */
+/* The photo credit: plain words with a halo, no box. It changes with the
+ * slide. 12 pixels: SearXNG's root is 0.9em. */
 .index_endpoint .xoxd-photo-credit {
 	max-width: 44rem;
 	margin: 2.5rem auto 0;
 	padding-inline: var(--xoxd-gutter);
 	text-align: center;
-	font-size: 0.6875rem;
+	font-size: calc(0.75rem / 0.9);
 	line-height: 1.4;
 	color: var(--xoxd-stage-ink-2);
 	text-shadow: var(--xoxd-halo);
+}
+.index_endpoint .xoxd-photo-credit a {
+	color: inherit;
+}
+
+/* The chamber and city marks: one quiet row of two links. Each mark sits on
+ * the ground its file is drawn for, so neither file is recoloured and both
+ * read on the photo in light and dark mode. */
+.index_endpoint .xoxd-marks {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 0.75rem 1rem;
+	margin: 1.5rem auto 0;
+	padding: 0 var(--xoxd-gutter);
+	list-style: none;
+}
+.index_endpoint .xoxd-mark {
+	display: inline-flex;
+	align-items: center;
+	padding: 6px 10px;
+	opacity: 0.88;
+}
+.index_endpoint .xoxd-mark:is(:hover, :focus-visible) {
+	opacity: 1;
+}
+.index_endpoint .xoxd-mark--light {
+	background: var(--color-surface-50);
+}
+.index_endpoint .xoxd-mark--dark {
+	background: var(--color-surface-950);
+}
+.index_endpoint .xoxd-mark img {
+	display: block;
+	width: auto;
+	height: 40px;
 }
 
 /* --- the phonetic line (PhoneticLine.svelte, xoxd.ai#175) --------------------
@@ -210,7 +287,7 @@
 	display: inline-flex;
 	align-items: baseline;
 	max-inline-size: 100%;
-	min-height: 2.75rem;
+	min-height: 44px;
 	padding: 0 0.25rem;
 	border: 0;
 	background: none;
@@ -247,7 +324,7 @@
 .index_endpoint .xoxd-phonetic__tag {
 	font-family: var(--typo-heading--font-family);
 	margin-inline-start: 0.5rem;
-	font-size: 0.6875rem;
+	font-size: calc(0.6875rem / 0.9);
 	line-height: 1;
 	letter-spacing: 0.12em;
 	text-transform: uppercase;
@@ -272,9 +349,24 @@
 	.index_endpoint .xoxd-phonetic[data-cycling] .xoxd-phonetic__line[data-active][data-inked] .xoxd-phonetic__glyph {
 		animation: xoxd-phonetic-ink 520ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i) * 55ms) both;
 	}
+	.index_endpoint .xoxd-slide {
+		transition: opacity 2.4s ease-in-out;
+	}
+	.index_endpoint .xoxd-slide.is-active {
+		animation: xoxd-drift 22s ease-out forwards;
+	}
+	[data-xoxd-paused] .index_endpoint .xoxd-slide.is-active,
 	[data-xoxd-paused] .index_endpoint .xoxd-heron,
 	[data-xoxd-paused] .index_endpoint .xoxd-heron__bird {
 		animation-play-state: paused;
+	}
+}
+@keyframes xoxd-drift {
+	from {
+		transform: scale(1.02);
+	}
+	to {
+		transform: scale(1.1);
 	}
 }
 @keyframes xoxd-phonetic-ink {
@@ -314,8 +406,8 @@
 	align-items: center;
 	justify-content: center;
 	gap: 0.5rem;
-	min-width: 2.75rem;
-	min-height: 2.75rem;
+	min-width: 44px;
+	min-height: 44px;
 	padding: 0 0.75rem;
 	border: 0;
 	background: none;
@@ -474,6 +566,10 @@
 	}
 	.index_endpoint .xoxd-heron-lane {
 		display: none;
+	}
+	.index_endpoint .xoxd-slide {
+		transition: none;
+		animation: none;
 	}
 }
 @media (forced-colors: active) {

@@ -24,6 +24,7 @@ from fakes import FakeDB, FakeGateway, FakeValkey, axis  # noqa: E402
 import xoxd_search.brand as brand_mod  # noqa: E402
 import xoxd_search.cache as cache_mod  # noqa: E402
 import xoxd_search.clients as clients_mod  # noqa: E402
+import xoxd_search.marks as marks_mod  # noqa: E402
 import xoxd_search.migrate as migrate_mod  # noqa: E402
 import xoxd_search.runtime as runtime_mod  # noqa: E402
 import xoxd_search.stage as stage_mod  # noqa: E402
@@ -142,6 +143,7 @@ def test_overlay_calls_only_defined_xoxd_names():
         "xoxd_search.runtime": runtime_mod,
         "xoxd_search.cache": cache_mod,
         "xoxd_search.suggest": suggest_mod,
+        "xoxd_search.marks": marks_mod,
         "xoxd_search.stage": stage_mod,
         "xoxd_search": __import__("xoxd_search"),
     }

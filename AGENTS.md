@@ -150,9 +150,29 @@ Jess's rulings of December 10, 2026 (TIN-9053): "Home page only", "Footer
 row", "Follow the device" and the four extras.
 
 - The home page is the sign-in look of xoxd-ai/xoxd.ai `keycloak/` at
-  `05800d19`: the 1930s Great Falls photo as a CSS background on a solid
-  ground, the mist, the name in Noto Serif Display Italic, the credit, the
-  phonetic line, the translate control, the heron and the photo credit.
+  `05800d19`: the rotating photo set, the tool plate, the mist, the name in
+  Noto Serif Display Italic, the credit, the phonetic line, the translate
+  control, the heron and the photo credit.
+- The photo set is the sign-in's `SLIDES`, in its order (Jess, December 10
+  2026, "The sign-in set, as is"): five Unsplash photos and the 1930s falls.
+  The sign-in loads the five from images.unsplash.com. This page loads
+  nothing from another host, so `theme/img` carries the bytes that address
+  served, at 1920 and 1000 pixels (`theme/img/NOTICE`). The markup paints the
+  falls as a CSS background, so the page opens on it with scripts on or off.
+  `xoxd-stage.js` turns to the next slide every 14 seconds with the
+  sign-in's 2.4 second fade and slow drift, and swaps the photo credit to
+  match: `credit.falls`, or `credit.photo` with the photographer and
+  Unsplash as links. It fetches a picture only when it is next, so the first
+  paint is the falls alone (166876 bytes). The tool plate loads after the
+  page's load event. Nothing turns, and nothing more is fetched, while the
+  pause button is on, under `prefers-reduced-motion` or in a hidden tab.
+- The chamber and city marks are a row of two links under the photo credit
+  on the home page only (Jess, December 10 2026, "Chamber and city, no state
+  seal"). `xoxd_search/marks.py` holds their files, links, alt text and
+  credits. The About page credits each one. Neither file came with a licence
+  or brand terms, so each credit says the organization's permission is not
+  yet confirmed. There is no translator link: Jess, December 10 2026, "Add
+  it when it is live".
   The webapp builds the stage on every render of `index.html`: the home
   page, `/search` with no query and the search error page, which upstream
   renders from the `search` endpoint. `head_extra.html` links
@@ -184,13 +204,22 @@ row", "Follow the device" and the four extras.
   link is the source offer. Jess removed the sentence on Modal Labs and GCP
   that stood under the row (December 10 2026, TIN-9053). Nothing else of the
   upstream footer is left.
-- The photo is public domain (`theme/img/NOTICE`). Noto Serif Display is SIL
+- `theme/img/NOTICE` names each picture, its source and licence: the falls
+  and the plate are public domain, the five photos are under the Unsplash
+  License, and the marks are their owners'. Noto Serif Display is SIL
   OFL 1.1 (`theme/fonts/OFL-NotoSerifDisplay.txt`). The mono face is the
   existing `third_party/xoxd_theme` FiraCode, the same bytes as the
   sign-in's. `//tests:stage_test` holds all of this.
 
 ## Search page
 
+- The result page header gives the name its own width on one line, with the
+  credit under it (`#search_logo` in `theme/searxng-xoxd.css`). Upstream's
+  3rem logo column let it run over the box. With the deploy's centre
+  alignment it sits in the margin before the box from 94em, and the two are
+  centred together between 79.75em and 94em. Under 50em the name has a row
+  of its own beside About and Preferences, and the box takes the full width
+  under it. `//tests:ux_test` holds the rules.
 - The busy sign is `theme/xoxd-busy.js` and the `.xoxd-busy` rules. It only
   decorates the submit: one page comes back, after the last engine. It makes
   no request, never cancels the submit and shows no spinner under

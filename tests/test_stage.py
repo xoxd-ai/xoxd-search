@@ -15,9 +15,10 @@ import sys
 from pathlib import Path
 
 import jinja2
+import markupsafe
 import pytest
 
-from xoxd_search import brand, stage
+from xoxd_search import brand, marks, stage
 
 ROOT = Path(__file__).absolute().parents[1]
 SEARX = ROOT / "third_party/searxng/searx"
@@ -119,6 +120,8 @@ def render(template_name: str, endpoint: str, errors=(), **extra) -> str:
         rtl=False,
         instance_name=brand.DISPLAY_NAME,
         xoxd_brand=brand.PAGE_STRINGS,
+        xoxd_marks=marks.MARKS,
+        xoxd_not_affiliated=marks.NOT_AFFILIATED,
         client_settings="",
         method="GET",
         current_language="auto",
@@ -468,3 +471,190 @@ def test_translate_lines_take_the_sign_in_sizes():
     assert "font-size: calc(0.6875rem / 0.9);" in block(css, ".index_endpoint .xoxd-translate__head {")
     tail = css[css.index(".index_endpoint .xoxd-translate__head {") :]
     assert "font-size: calc(0.75rem / 0.9);" in block(tail, ".index_endpoint .xoxd-translate__tail {")
+
+
+# --- the rotating set: the sign-in's SLIDES, as is ------------------------------------
+
+# The SLIDES list of xoxd-ai/xoxd.ai 05800d19feb562652fc65e791a8c1898fe722084
+# keycloak/themes/xoxd/login/resources/js/xoxd.js, lines 32 to 39, in order.
+SIGN_IN_SLIDES = [
+    {"path": "photo-1653778319142-9f9770acd03c", "by": "Thomas Dewey", "user": "kellybrookme"},
+    {"path": "photo-1593132808462-578ca7a387d9", "by": "Mark McGregor", "user": "mmcgregor"},
+    {"local": "great-falls-lewiston-1930s-1280.webp", "credit": "credit.falls"},
+    {"path": "photo-1716488707773-ee0a81b424f5", "by": "Mark Raptapolus", "user": "mraptap"},
+    {"path": "photo-1552316291-18b75845df4e", "by": "Laurynas Me", "user": "laurynasm"},
+    {"path": "photo-1724770646663-2a806ed04ca4", "by": "Jisca Lucia", "user": "wanderlandjournal"},
+]
+
+# sha256 of every picture the page may show. The falls and the plate are the
+# sign-in's own blobs (4f14b1fd and d1b0c77f at 05800d19). The Unsplash files
+# are the bytes images.unsplash.com served on December 10, 2026. The marks are
+# the files fetched once from the chamber's and the city's sites.
+PICTURES = {
+    "great-falls-lewiston-1930s-1280.webp": "51fcb1b807a335d146144e28da30c23dbe99ec7ff63697c852f13bac8936d81d",
+    "hand-tools-plate-1922.jpg": "a1998919690240d2e4edf73915e878da4faf581ca8db4dd0c5fc17ce55dec49a",
+    "unsplash-photo-1653778319142-9f9770acd03c-1920.webp": "c4f2aa2c91f230ab3af1e698847ce93b78793f72f92ff77fba6837d91bb2aba3",
+    "unsplash-photo-1653778319142-9f9770acd03c-1000.webp": "3593c0b8285677c07d1b994cfabf4bc52bafd0f8c0d2fb90da57959fdddaac05",
+    "unsplash-photo-1593132808462-578ca7a387d9-1920.webp": "162d27d11ad842824c9f3756bbb3fe46c2b276a255a8919621836aa9f5d40f28",
+    "unsplash-photo-1593132808462-578ca7a387d9-1000.webp": "83a6cdf54c4c3e4f73b83339f5f2f6645470717e78690d53850ab0a41773c276",
+    "unsplash-photo-1716488707773-ee0a81b424f5-1920.webp": "4284784aa2ae481831fab64734194a5ba104c9be1598a29b3ec39bf907d749c4",
+    "unsplash-photo-1716488707773-ee0a81b424f5-1000.webp": "1aed57045345110062c6859947fc2cbe62d1dfa7565b140a94acef6c0cb59d7a",
+    "unsplash-photo-1552316291-18b75845df4e-1920.webp": "edea0dcdc7107e3132674f312a156aed843579aa3548bc675cd87243cd5dc0ad",
+    "unsplash-photo-1552316291-18b75845df4e-1000.webp": "7b29751047aa3decbe1bec7c9016956ecf3b4b03eb67e93ddcf04ee7beaa4dc8",
+    "unsplash-photo-1724770646663-2a806ed04ca4-1920.webp": "14ae4612a9c8f7b125bcb494a6b9c6c52dc51d6eb7c4645b8043001850d9d120",
+    "unsplash-photo-1724770646663-2a806ed04ca4-1000.webp": "cd11f4a24ec5829c36174a51b3de0ccc7d8c290114c8d8dc8d862879e6ed2697",
+    "lewiston-auburn-chamber-logo.png": "188c3191970faa8d220c89e4d21d76a21df0eae06c73a44463203caafa1330a2",
+    "city-of-lewiston-logo.png": "724adcaba80ea3fb39a6cec9aa770c4b6b9640fa7ce9b2427a3b6875791466c4",
+}
+
+# sha256 of credit.photo in the six languages as canonical JSON, taken by a
+# node import of the same catalogue.mjs at 05800d19.
+CREDIT_PHOTO_SHA256 = "8a9f2af978f2174e4502e67c543540e67feac1d898ededb800928e5e8b9d6d13"
+
+
+def test_slides_are_the_sign_in_set_in_its_order():
+    assert stage.SLIDES == SIGN_IN_SLIDES
+    # The page opens on the falls, which the markup paints with scripts off.
+    assert stage.FIRST_SLIDE == 2 and "local" in stage.SLIDES[stage.FIRST_SLIDE]
+    canonical = json.dumps(stage.CREDIT_PHOTO, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    assert hashlib.sha256(canonical.encode()).hexdigest() == CREDIT_PHOTO_SHA256
+    assert list(stage.CREDIT_PHOTO) == stage.ORDER
+    assert stage.CREDIT_PHOTO["en"] == "Photo by {0} on {1}"
+
+
+def test_every_picture_ships_in_the_image_byte_for_byte():
+    # The test sees only the files //theme:stage_img lists, so a file missing
+    # from that list, and so from the image layer, fails here.
+    named = {f for slide in stage.SLIDES for f in stage.slide_files(slide)}
+    named |= {"hand-tools-plate-1922.jpg"} | {m["file"] for m in marks.MARKS}
+    assert named == set(PICTURES)
+    for name, digest in PICTURES.items():
+        path = ROOT / "theme/img" / name
+        assert path.is_file(), name
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, name
+    for m in marks.MARKS:
+        assert PICTURES[m["file"]] == m["sha256"]
+    notice = (ROOT / "theme/img/NOTICE").read_text()
+    for name in PICTURES:
+        assert name in notice, name
+    for slide in stage.SLIDES:
+        if "by" in slide:
+            assert f"Photo by {slide['by']} on Unsplash, https://unsplash.com/@{slide['user']}" in notice
+    assert "https://unsplash.com/license" in notice
+    # The image layer that carries them.
+    layer = (ROOT / "image/BUILD.bazel").read_text()
+    assert 'srcs = ["//theme:stage_img"],' in layer and '":theme_stage_img",' in layer
+
+
+def test_slides_data_carries_each_credit_in_the_page_language():
+    fr = stage.context("fr", OFFERED)["data"]
+    assert fr["first"] == stage.FIRST_SLIDE and fr["photo"] == stage.CREDIT_PHOTO["fr"]
+    assert fr["unsplash"] == "https://unsplash.com/?utm_source=xoxd&utm_medium=referral"
+    rows = fr["slides"]
+    assert len(rows) == 6
+    assert rows[2] == {
+        "wide": "great-falls-lewiston-1930s-1280.webp",
+        "narrow": "great-falls-lewiston-1930s-1280.webp",
+        "credit": stage.CREDIT["fr"],
+    }
+    assert rows[0] == {
+        "wide": "unsplash-photo-1653778319142-9f9770acd03c-1920.webp",
+        "narrow": "unsplash-photo-1653778319142-9f9770acd03c-1000.webp",
+        "by": "Thomas Dewey",
+        "profile": "https://unsplash.com/@kellybrookme?utm_source=xoxd&utm_medium=referral",
+    }
+
+
+def test_slides_turn_like_the_sign_in_and_load_only_what_shows():
+    js = code(STAGE_JS)
+    assert "const SLIDE_SECONDS = 14;" in js
+    # Pictures come from img/ beside the script, the image's own files.
+    assert 'new URL("img/", document.currentScript.src)' in js
+    # Nothing turns or loads while paused, reduced or hidden.
+    tick = js[js.index("window.setInterval(() => {\n      if (still()) return;\n      const n = next();") :]
+    tick = tick[: tick.index("}, SLIDE_SECONDS * 1000);")]
+    assert "if (!nodes[n].hasAttribute(\"data-ready\")) return prepare(n);" in tick
+    assert "show(index);" in tick and "prepare(next());" in tick
+    assert "if (!still()) prepare(next());" in js
+    # Only the shown slide and the next one are ever fetched: no slide is
+    # painted at build time but the falls, which the markup already paints.
+    assert js.count("node.style.backgroundImage") == 1
+    # The credit swaps with the slide: credit.falls or credit.photo with links.
+    assert 'if (part === "{0}") credit.appendChild(link(slide.profile, slide.by));' in js
+    assert 'else if (part === "{1}") credit.appendChild(link(DATA.unsplash, "Unsplash"));' in js
+    assert "credit.textContent = slide.credit;" in js
+
+
+def test_slide_motion_follows_the_pause_and_reduced_motion():
+    css = code(STAGE_CSS)
+    moving = block(css, "@media (prefers-reduced-motion: no-preference)")
+    assert "transition: opacity 2.4s ease-in-out;" in block(moving, ".index_endpoint .xoxd-slide {")
+    assert "animation: xoxd-drift 22s ease-out forwards;" in block(moving, ".index_endpoint .xoxd-slide.is-active {")
+    assert "[data-xoxd-paused] .index_endpoint .xoxd-slide.is-active," in moving
+    rest = css.replace(moving, "")
+    assert "animation: xoxd-drift" not in rest and "transition: opacity" not in rest
+    reduced = block(css, "@media (prefers-reduced-motion: reduce)")
+    slide = block(reduced, ".index_endpoint .xoxd-slide {")
+    assert "transition: none;" in slide and "animation: none;" in slide
+    assert "transform: scale(1.02);" in block(css, "@keyframes xoxd-drift")
+
+
+def test_plate_loads_after_the_page():
+    css = code(STAGE_CSS)
+    plate = "url('img/hand-tools-plate-1922.jpg')"
+    assert css.count(plate) == 1
+    assert plate in block(css, ".index_endpoint .xoxd-stage[data-plate] .xoxd-stage__plate {")
+    assert "url(" not in block(css, ".index_endpoint .xoxd-stage__plate {")
+    assert 'const set = () => stage.setAttribute("data-plate", "true");' in code(STAGE_JS)
+    assert '<div class="xoxd-stage__plate"></div>' in INDEX
+
+
+# --- the marks: chamber and city, home page only ---------------------------------------
+
+
+def test_marks_row_renders_on_the_home_page_with_alt_and_links():
+    home = render("index.html", "index")
+    row = home[home.index('<ul class="xoxd-marks">') :]
+    row = row[: row.index("</ul>")]
+    links = re.findall(r'<a class="xoxd-mark xoxd-mark--(\w+)" href="([^"]+)" rel="noopener"><img src="([^"]+)" alt="([^"]+)"', row)
+    assert links == [
+        ("light", "https://lametrochamber.com/", "/static/xoxd/img/lewiston-auburn-chamber-logo.png",
+         "Lewiston Auburn Metropolitan Chamber of Commerce"),
+        ("dark", "https://www.lewistonmaine.gov/", "/static/xoxd/img/city-of-lewiston-logo.png",
+         "City of Lewiston, Maine logo"),
+    ]
+    # Jess: "Chamber and city, no state seal".
+    assert len(marks.MARKS) == 2
+    for m in marks.MARKS:
+        assert "seal" not in m["file"] and "maine-state" not in m["file"]
+    # Each mark is between 40 and 56 pixels tall on its ground.
+    css = code(STAGE_CSS)
+    assert "height: 40px;" in block(css, ".index_endpoint .xoxd-mark img {")
+    assert "padding: 6px 10px;" in block(css, ".index_endpoint .xoxd-mark {")
+    assert "var(--color-surface-50)" in block(css, ".index_endpoint .xoxd-mark--light {")
+    assert "var(--color-surface-950)" in block(css, ".index_endpoint .xoxd-mark--dark {")
+
+
+def test_marks_show_on_the_home_page_only_and_about_credits_them():
+    assert "xoxd_marks" in INDEX
+    for path in TEMPLATES.rglob("*.html"):
+        if path.name not in ("index.html", "info.html"):
+            assert "xoxd_marks" not in path.read_text(), path.name
+    about = render("info.html", "info", **about_page("about"))
+    other = render("info.html", "info", **about_page("search-syntax"))
+    for m in marks.MARKS:
+        # Jinja escapes the apostrophe, as SearXNG's autoescape does.
+        assert f"<p>{markupsafe.escape(m['credit'])}</p>" in about
+        assert "not yet confirmed" in m["credit"] and "December 10, 2026" in m["credit"]
+        assert m["credit"] not in other
+    assert marks.NOT_AFFILIATED in about and "xoxd-marks" not in about.replace("xoxd-marks-credit", "")
+    assert "kwargs['xoxd_marks'] = XOXD_MARKS" in WEBAPP
+
+
+@pytest.mark.parametrize("name", ["info.html", "404.html"])
+def test_pages_without_the_stage_render_and_carry_none_of_it(name):
+    extra = about_page("about") if name == "info.html" else {}
+    html = render(name, name.split(".")[0], **extra)
+    assert "</html>" in html
+    for absent in ("xoxd-stage", "xoxd-slide", "xoxd-marks\"", "xoxd-stage-data", "img/unsplash-"):
+        assert absent not in html, absent

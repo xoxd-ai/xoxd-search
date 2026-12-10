@@ -7,8 +7,17 @@ credit. Every string here is copied byte for byte from the sign-in theme's
 catalogue, xoxd-ai/xoxd.ai ``05800d19feb562652fc65e791a8c1898fe722084``,
 ``keycloak/i18n/catalogue.mjs``: ``order``, ``locales``, ``phonetic`` and the
 keys ``translate.action``, ``translate.speaks``, ``translate.choose``,
-``wordmark.pause`` and ``credit.falls`` of ``source`` and ``messages``. Its
-SOURCES name where each came from. No sentence is written here.
+``wordmark.pause``, ``credit.falls`` and ``credit.photo`` of ``source`` and
+``messages``. No sentence is written here.
+
+``SLIDES`` is the sign-in's rotating set, ``SLIDES`` in
+``keycloak/themes/xoxd/login/resources/js/xoxd.js`` at the same commit, in
+its order. Jess, December 10, 2026 (TIN-9053): "The sign-in set, as is". The
+sign-in loads five of the six from images.unsplash.com. This page loads
+nothing from another host, so the image carries the bytes Unsplash served
+for the sign-in's own address of each one, at its two widths (1920 and 1000
+pixels, quality 70), fetched on December 10, 2026. ``theme/img/NOTICE``
+names each file.
 
 ``context`` picks the page's words from the interface locale and lists the
 languages the translate control may offer: the six, in catalogue order, that
@@ -64,6 +73,62 @@ CREDIT = {
     "es": "«The Falls and Old Man», Auburn y Lewiston, Maine. Colección Tichnor Brothers, Boston Public Library, dominio público.",
 }
 
+# credit.photo: the credit of an Unsplash slide. {0} is the photographer and
+# {1} Unsplash, each a link (the Unsplash guidelines).
+CREDIT_PHOTO = {
+    "en": "Photo by {0} on {1}",
+    "so": "Sawirka waxaa qaaday {0}, waxaana laga helay {1}",
+    "fr": "Photo de {0} sur {1}",
+    "pt": "Fotografia de {0} no {1}",
+    "ar": "الصورة بعدسة {0} على {1}",
+    "es": "Foto de {0} en {1}",
+}
+
+# The sign-in's referral tag on every Unsplash link.
+UNSPLASH_UTM = "utm_source=xoxd&utm_medium=referral"
+UNSPLASH = "https://unsplash.com/"
+
+# The rotating set, in the sign-in's order. ``path`` is the Unsplash photo id,
+# ``by`` and ``user`` the photographer. The falls is the one public domain
+# picture, credited by credit.falls.
+SLIDES = [
+    {"path": "photo-1653778319142-9f9770acd03c", "by": "Thomas Dewey", "user": "kellybrookme"},
+    {"path": "photo-1593132808462-578ca7a387d9", "by": "Mark McGregor", "user": "mmcgregor"},
+    {"local": "great-falls-lewiston-1930s-1280.webp", "credit": "credit.falls"},
+    {"path": "photo-1716488707773-ee0a81b424f5", "by": "Mark Raptapolus", "user": "mraptap"},
+    {"path": "photo-1552316291-18b75845df4e", "by": "Laurynas Me", "user": "laurynasm"},
+    {"path": "photo-1724770646663-2a806ed04ca4", "by": "Jisca Lucia", "user": "wanderlandjournal"},
+]
+
+# The page opens on the falls, which the markup already paints, so the first
+# paint is one picture with scripts on or off. The cycle then runs in the
+# sign-in's order from there.
+FIRST_SLIDE = next(i for i, s in enumerate(SLIDES) if "local" in s)
+
+
+def slide_files(slide: dict) -> tuple[str, str]:
+    """The two files of a slide in theme/img: wide (1920) and narrow (1000).
+    The falls has one file of 1280 pixels for both."""
+    if "local" in slide:
+        return slide["local"], slide["local"]
+    return f"unsplash-{slide['path']}-1920.webp", f"unsplash-{slide['path']}-1000.webp"
+
+
+def slides(code: str) -> list[dict]:
+    """The set as the script reads it, its credits in the page's language."""
+    out = []
+    for slide in SLIDES:
+        wide, narrow = slide_files(slide)
+        row = {"wide": wide, "narrow": narrow}
+        if "local" in slide:
+            row["credit"] = CREDIT[code]
+        else:
+            row["by"] = slide["by"]
+            row["profile"] = f"{UNSPLASH}@{slide['user']}?{UNSPLASH_UTM}"
+        out.append(row)
+    return out
+
+
 # How a speaker of each language says "xoxd.ai", letter by letter, in IPA.
 PHONETIC = {
     "en": ["ɛks", "oʊ", "ɛks", "diː", "dɑt", "eɪ", "aɪ"],
@@ -106,5 +171,9 @@ def context(locale: str, offered: Iterable[str], locked: bool = False) -> dict:
             "pause": PAUSE[code],
             "phonetic": PHONETIC,
             "choices": choices,
+            "slides": slides(code),
+            "first": FIRST_SLIDE,
+            "photo": CREDIT_PHOTO[code],
+            "unsplash": f"{UNSPLASH}?{UNSPLASH_UTM}",
         },
     }
