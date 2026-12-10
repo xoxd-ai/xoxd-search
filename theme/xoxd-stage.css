@@ -220,6 +220,27 @@
 	border-top-color: transparent;
 }
 
+/* The quiet link under the box to /default-search (TIN-9053). It reaches 44
+ * pixels on a phone. */
+.index_endpoint .xoxd-engine-link {
+	margin: 1rem 0 0;
+	text-align: center;
+	font-size: 0.9rem;
+}
+.index_endpoint .xoxd-engine-link a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding-inline: 0.5rem;
+	color: var(--xoxd-stage-ink-2);
+	text-shadow: var(--xoxd-halo);
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+.index_endpoint .xoxd-engine-link a:hover {
+	color: var(--xoxd-stage-accent);
+}
+
 /* The photo credit: plain words with a halo, no box. It changes with the
  * slide. 12 pixels: SearXNG's root is 0.9em. */
 .index_endpoint .xoxd-photo-credit {

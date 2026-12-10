@@ -236,6 +236,92 @@ def serialize_results(ordered: t.Iterable[t.Any], limit: int = MAX_STORED_RESULT
     return out
 
 
+# A stored row's answers and infoboxes sit after its results, each one a dict
+# with this key and no top-level "url". ``restore_results`` and images from
+# before this key skip them, so they never become main results.
+EXTRA_KEY = "xoxd_extra"
+# The answer template of a plain text answer. Typed answers with a template of
+# their own (translations, weather) are not stored.
+PLAIN_ANSWER_TEMPLATE = "answer/legacy.html"
+# Fields the container derives again from an infobox it takes.
+INFOBOX_DERIVED = ("parsed_url", "positions", "score", "engines")
+
+
+def is_extra(row: t.Any) -> bool:
+    """Whether ``row`` is a stored answer or infobox, not a result."""
+    return isinstance(row, dict) and EXTRA_KEY in row
+
+
+def main_count(rows: t.Iterable[t.Any]) -> int:
+    """The number of stored results, answers and infoboxes left out."""
+    return sum(1 for row in rows if not is_extra(row))
+
+
+def _field(obj: t.Any, name: str) -> t.Any:
+    if hasattr(obj, "get"):
+        return obj.get(name)
+    return getattr(obj, name, None)
+
+
+def _plain(value: t.Any, depth: int = 0) -> t.Any:
+    """A JSON copy of ``value``: nested dicts and lists kept, anything else as text."""
+    if isinstance(value, (str, int, float, bool, type(None))):
+        return value
+    if depth > 4:
+        return str(value)
+    if isinstance(value, dict) or hasattr(value, "items"):
+        return {str(k): _plain(v, depth + 1) for k, v in value.items() if not str(k).startswith("_")}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_plain(v, depth + 1) for v in value]
+    return str(value)
+
+
+def serialize_extras(
+    answers: t.Iterable[t.Any],
+    infoboxes: t.Iterable[t.Any],
+    from_engine: t.Callable[[str], bool],
+) -> list[dict[str, t.Any]]:
+    """The engine answers and infoboxes of a search, as rows to store after its
+    results. ``from_engine`` names the engines. An answer from a plugin or an
+    answerer is never stored: plugins answer again on every hit, and one of
+    them (self_info) answers with the visitor's own address and user agent."""
+    out: list[dict[str, t.Any]] = []
+    for answer in answers:
+        engine = _field(answer, "engine")
+        text = _field(answer, "answer")
+        if not (engine and from_engine(str(engine)) and isinstance(text, str) and text):
+            continue
+        if (_field(answer, "template") or PLAIN_ANSWER_TEMPLATE) != PLAIN_ANSWER_TEMPLATE:
+            continue
+        url = _field(answer, "url")
+        out.append({EXTRA_KEY: "answer", "engine": str(engine), "answer": text,
+                    "answer_url": url if isinstance(url, str) else None})
+    for box in infoboxes:
+        engine = _field(box, "engine")
+        if not (engine and from_engine(str(engine)) and hasattr(box, "items")):
+            continue
+        data = {k: v for k, v in _plain(box).items() if k not in INFOBOX_DERIVED}
+        if data.get("infobox"):
+            out.append({EXTRA_KEY: "infobox", "data": data})
+    return out
+
+
+def restore_extras(rows: t.Iterable[t.Any]) -> tuple[list[dict[str, t.Any]], list[dict[str, t.Any]]]:
+    """The stored answers, as ``{"engine", "answer", "url"}``, and the stored
+    infobox dicts, in stored order."""
+    answers: list[dict[str, t.Any]] = []
+    infoboxes: list[dict[str, t.Any]] = []
+    for row in rows:
+        if not is_extra(row):
+            continue
+        if row[EXTRA_KEY] == "answer" and isinstance(row.get("answer"), str):
+            answers.append({"engine": str(row.get("engine") or ""), "answer": row["answer"],
+                            "url": row.get("answer_url")})
+        elif row[EXTRA_KEY] == "infobox" and isinstance(row.get("data"), dict) and row["data"].get("infobox"):
+            infoboxes.append(dict(row["data"]))
+    return answers, infoboxes
+
+
 def _decode(results_json: t.Any) -> list[dict[str, t.Any]]:
     return json.loads(results_json) if isinstance(results_json, (str, bytes)) else list(results_json)
 
@@ -504,7 +590,7 @@ class ResultCache:
                 fresh = run()
                 if not isinstance(fresh, Fresh):
                     fresh = Fresh(list(fresh or []))
-                worse = fresh.degraded and stored_count is not None and len(fresh.results) < stored_count
+                worse = fresh.degraded and stored_count is not None and main_count(fresh.results) < stored_count
                 if replayable(fresh.results) and not worse:
                     kept = not self._write(params, fresh.results, None, degraded=fresh.degraded)
             except Exception as exc:  # pylint: disable=broad-except
@@ -691,7 +777,7 @@ class ResultCache:
                         "safesearch": params.safesearch,
                         "time_range": params.time_range,
                         "engines": params.engines_text,
-                        "count": len(results),
+                        "count": main_count(results),
                         "results": json.dumps(results, ensure_ascii=False),
                         "vec": vector_literal(embedding) if embedding is not None else None,
                         "model": self.cfg.embed_model if embedding is not None else None,

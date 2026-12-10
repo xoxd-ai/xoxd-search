@@ -9,6 +9,9 @@
 {% if endpoint == 'preferences' %}
 <script defer src="{{ url_for('static', filename='xoxd/xoxd-savelink.js') }}"></script>
 {% endif %}
+{% if endpoint == 'default_search' %}
+<script defer src="{{ url_for('static', filename='xoxd/xoxd-default-search.js') }}"></script>
+{% endif %}
 {% if xoxd_stage is defined %}
 <link rel="stylesheet" href="{{ url_for('static', filename='xoxd/xoxd-stage.css') }}" type="text/css">
 <script defer src="{{ url_for('static', filename='xoxd/xoxd-stage.js') }}"></script>

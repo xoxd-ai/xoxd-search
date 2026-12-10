@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+{#- xoxd-search overlay (TIN-9053): the description a browser reads to offer
+    this site as a search engine. ShortName stays within the spec's 16
+    characters and matches the <link rel="search"> title in base.html. The
+    search address is always GET, as a browser default needs, and every
+    address is absolute (xoxd_search/default_engine.py). -#}
 <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/" xmlns:moz="http://www.mozilla.org/2006/browser/search/">
-  <ShortName>{{ instance_name }}</ShortName>
-  <LongName>SearXNG metasearch</LongName>
-  <Description>SearXNG is a metasearch engine that respects your privacy.</Description>
+  <ShortName>{{ xoxd_engine.short_name }}</ShortName>
+  <LongName>{{ xoxd_engine.long_name }}</LongName>
+  <Description>{{ xoxd_engine.description }}</Description>
   <InputEncoding>UTF-8</InputEncoding>
-  <Image type="image/png">{{ url_for('static', filename='img/favicon.png', _external=True) }}</Image>
-  {% if opensearch_method == 'GET' %}
-  <Url rel="results" type="text/html" method="{{ opensearch_method }}" template="{{ url_for('search', _external=True) }}?q={searchTerms}"/>
-  {% else %}
-  <Url rel="results" type="text/html" method="{{ opensearch_method }}" template="{{ url_for('search', _external=True) }}">
-    <Param name="q" value="{searchTerms}" />
-  </Url>
-  {% endif %}
+  {% for image in xoxd_engine.images %}
+  <Image width="{{ image.size }}" height="{{ image.size }}" type="image/png">{{ image.url }}</Image>
+  {% endfor %}
+  <Url rel="results" type="text/html" method="GET" template="{{ xoxd_engine.search }}"/>
   {% if autocomplete %}
-    <Url rel="suggestions" type="application/x-suggestions+json" method="GET" template="{{ url_for('autocompleter', _external=True) }}?q={searchTerms}"/>
+  <Url rel="suggestions" type="application/x-suggestions+json" method="GET" template="{{ xoxd_engine.suggest }}"/>
   {% endif %}
-  <Url rel="self" type="application/opensearchdescription+xml" template="{{ url_for('opensearch', _external=True) }}" />
-  <Query role="example" searchTerms="SearXNG" />
-  <moz:SearchForm>{{ url_for('search', _external=True) }}</moz:SearchForm>
+  <Url rel="self" type="application/opensearchdescription+xml" template="{{ url_for('opensearch', _external=True) }}"/>
+  <moz:SearchForm>{{ xoxd_engine.form }}</moz:SearchForm>
 </OpenSearchDescription>

@@ -6,6 +6,7 @@ package(default_visibility = ["//visibility:public"])
 exports_files([
     "searxng-xoxd.css",
     "xoxd-busy.js",
+    "xoxd-default-search.js",
     "xoxd-savelink.js",
     "xoxd-stage.css",
     "xoxd-stage.js",
@@ -34,6 +35,30 @@ filegroup(
         "img/unsplash-photo-1716488707773-ee0a81b424f5-1920.webp",
         "img/unsplash-photo-1724770646663-2a806ed04ca4-1000.webp",
         "img/unsplash-photo-1724770646663-2a806ed04ca4-1920.webp",
+    ],
+)
+
+# The search icons (TIN-9053), drawn from the xoxd.ai heron (icons/NOTICE,
+# tools/build_icons.py). opensearch.xml names two of them, and extensions/
+# carries the same bytes.
+filegroup(
+    name = "search_icons",
+    srcs = [
+        "icons/NOTICE",
+        "icons/search-128.png",
+        "icons/search-16.png",
+        "icons/search-32.png",
+        "icons/search-48.png",
+        "icons/search-64.png",
+    ],
+)
+
+# The heron SVGs tools/build_icons.py renders from. Not in the image.
+filegroup(
+    name = "search_icon_sources",
+    srcs = [
+        "icons/heron-store.svg",
+        "icons/heron-tile.svg",
     ],
 )
 

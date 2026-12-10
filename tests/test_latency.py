@@ -275,13 +275,24 @@ def _load_plugin(monkeypatch, rc):
     plugins = types.ModuleType("searx.plugins")
     plugins.Plugin, plugins.PluginInfo = Plugin, lambda **kw: kw
     engines = types.ModuleType("searx.engines")
-    engines.engines = {}
+    engines.engines = {"bing": types.SimpleNamespace(paging=False), "wikipedia": types.SimpleNamespace(paging=False)}
     valkeydb = types.ModuleType("searx.valkeydb")
     valkeydb.client = lambda: None
+    answerers = types.ModuleType("searx.answerers")
+    answerers.STORAGE = {"random": [], "avg": []}
+    result_types = types.ModuleType("searx.result_types")
+
+    class Answer(dict):
+        def __init__(self, answer, url=None):
+            super().__init__(answer=answer, url=url, template="answer/legacy.html")
+
+    result_types.Answer = Answer
     searx = types.ModuleType("searx")
     searx.plugins, searx.engines, searx.valkeydb = plugins, engines, valkeydb
+    searx.answerers, searx.result_types = answerers, result_types
     for name, mod in (("searx", searx), ("searx.plugins", plugins), ("searx.engines", engines),
-                      ("searx.valkeydb", valkeydb)):
+                      ("searx.valkeydb", valkeydb), ("searx.answerers", answerers),
+                      ("searx.result_types", result_types)):
         monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.setattr(runtime, "result_cache", lambda: rc)
     spec = importlib.util.spec_from_file_location("pg_cache_under_test", SEARX / "plugins" / "pg_cache.py")
@@ -300,14 +311,24 @@ class _Container:
     unresponsive_engines = ()
 
     def __init__(self, fail):
-        self.fail, self.taken = fail, []
+        self.fail, self.taken, self.closed = fail, [], False
+        self.answers, self.infoboxes = [], []
 
     def extend(self, engine, results):
         if self.fail:
             raise TypeError("cannot replay")
-        self.taken.extend(results)
+        if self.closed:
+            return  # as ResultContainer.extend: a closed container drops results
+        for result in results:
+            if "answer" in result:
+                self.answers.append({**result, "engine": result.get("engine") or engine})
+            elif "infobox" in result:
+                self.infoboxes.append({**result, "engine": result.get("engine") or engine})
+            else:
+                self.taken.append(result)
 
     def get_ordered_results(self):
+        self.closed = True  # as ResultContainer.get_ordered_results
         return [{"url": "https://fresh.test/", "engine": "bing"}]
 
 
@@ -473,3 +494,106 @@ def test_the_full_wait_stays_the_default():
     cfg = Config.from_env({})
     assert cfg.search_deadline == 0.0 and cfg.engine_timeout(8.0, 1.0) == 8.0
     assert cfg.two_phase_html is False
+
+
+# --- answers on a fresh search and on a hit (TIN-9053) ---------------------------
+
+
+class _HookedSearch(_Search):
+    """A search with SearchWithPlugins' ``after_close`` list."""
+
+    def __init__(self, fail=False, query="rust async"):
+        super().__init__(fail)
+        self.search_query = type("Q", (_Query,), {"query": query})()
+        self.after_close = []
+
+    def finish(self):
+        self.result_container.get_ordered_results()
+        for fn in self.after_close:
+            fn()
+
+
+def test_the_store_waits_for_the_plugins_after_it(monkeypatch):
+    # Live on December 10 2026: pg_cache read the ordered results in its
+    # post_search, which closed the container, so hash_plugin and self_info,
+    # when they ran after it, lost their answers on every fresh search.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    plugin = _load_plugin(monkeypatch, rc)
+    search = _HookedSearch(query="md5 hello")
+    assert plugin.pre_search(None, search) is True
+    plugin.post_search(None, search)
+    assert search.result_container.closed is False
+    assert db.statements.count(cache.STORE_SQL) == 0
+    # A plugin after pg_cache still answers.
+    search.result_container.extend("plugin: hash_plugin", [{"answer": "md5 hash digest: 5d41"}])
+    search.result_container.extend("wikipedia", [{"answer": "MD5 is a hash function"}])
+    search.result_container.extend("wikipedia", [{"infobox": "MD5", "id": "https://en.wikipedia.org/wiki/MD5",
+                                                   "urls": [{"title": "w", "url": "https://w.test/"}]}])
+    search.finish()
+    assert [a["answer"] for a in search.result_container.answers] == [
+        "md5 hash digest: 5d41", "MD5 is a hash function"]
+    assert db.statements.count(cache.STORE_SQL) == 1
+    row = db.rows[cache.SearchParams("md5 hello", "general", "en", 1, 0).key]
+    # The plugin's answer is not stored: plugins answer again on a hit, and
+    # self_info's answer is the visitor's own address.
+    assert [r.get("answer") for r in row["results"] if cache.is_extra(r)] == ["MD5 is a hash function", None]
+    assert row["count"] == 1
+
+
+def test_an_exact_hit_shows_the_engine_answer_and_infobox(monkeypatch):
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params("user-agent")
+    rc.store(p, [{"url": "https://ua.test/", "engine": "bing"}] + cache.serialize_extras(
+        [{"answer": "a header", "engine": "wikipedia", "url": None}],
+        [{"infobox": "User-Agent header", "engine": "wikipedia", "urls": [{"url": "https://w.test/"}]}],
+        lambda e: True), None)
+    plugin = _load_plugin(monkeypatch, rc)
+    search = _HookedSearch(query="user-agent")
+    assert plugin.pre_search(None, search) is False
+    assert search.result_container.taken == [{"url": "https://ua.test/", "engine": "bing"}]
+    assert [(a["engine"], a["answer"]) for a in search.result_container.answers] == [("wikipedia", "a header")]
+    assert [b["infobox"] for b in search.result_container.infoboxes] == ["User-Agent header"]
+    assert search.result_container.infoboxes[0]["urls"] == [{"url": "https://w.test/"}]
+
+
+def test_a_semantic_hit_shows_no_stored_answer(monkeypatch):
+    # "3 km in m" must not show the stored answer of "5 km in m".
+    gw = FakeGateway({"5 km in m": axis(1), "3 km in m": axis(1, tilt=0.2, j=2)})
+    rc, _ = make(gw)
+    rc.store(params("5 km in m"), [{"url": "https://km.test/", "engine": "bing"}] + cache.serialize_extras(
+        [{"answer": "5,000 m", "engine": "wikipedia"}], [], lambda e: True), None)
+    assert rc.lookup(params("3 km in m")).kind == "semantic"
+    plugin = _load_plugin(monkeypatch, rc)
+    search = _HookedSearch(query="3 km in m")
+    assert plugin.pre_search(None, search) is False
+    assert search.result_container.taken == [{"url": "https://km.test/", "engine": "bing"}]
+    assert search.result_container.answers == []
+
+
+def test_an_answerer_query_reads_no_row(monkeypatch):
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    rc.store(params("random int"), [{"url": "https://r.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    reads = len(db.statements)
+    search = _HookedSearch(query="random int")
+    assert plugin.pre_search(None, search) is True
+    assert len(db.statements) == reads
+    assert search.result_container.taken == []
+
+
+def test_search_with_plugins_closes_before_the_deferred_work():
+    src = (SEARX / "search" / "__init__.py").read_text()
+    tree = ast.parse(src)
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "SearchWithPlugins")
+    methods = {f.name: ast.get_source_segment(src, f) for f in cls.body if isinstance(f, ast.FunctionDef)}
+    assert "self.after_close" in methods["__init__"]
+    assert "return self.finish()" in methods["search"]
+    assert "result_container.close()" not in methods["search"]
+    finish = methods["finish"]
+    assert finish.index("close()") < finish.index("fn()")
+    webapp = (SEARX / "webapp.py").read_text()
+    assert "result_container = search_obj.finish()" in webapp
+

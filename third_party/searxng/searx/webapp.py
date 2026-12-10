@@ -117,6 +117,8 @@ from xoxd_search.brand import PAGE_STRINGS as XOXD_PAGE_STRINGS, engines_notice 
 from xoxd_search.marks import MARKS as XOXD_MARKS, NOT_AFFILIATED as XOXD_NOT_AFFILIATED
 from xoxd_search.stage import context as xoxd_stage_context
 from xoxd_search.suggest import opensearch_reply as xoxd_opensearch_reply
+from xoxd_search import default_engine as xoxd_default_engine
+from xoxd_search import addons as xoxd_addons
 from searx import favicons
 
 from searx.valkeydb import initialize as valkey_initialize
@@ -442,6 +444,10 @@ def render(template_name: str, **kwargs):
     kwargs['get_setting'] = get_setting
     # The brand lines a template may render (xoxd_search/brand.py PAGE_STRINGS).
     kwargs['xoxd_brand'] = XOXD_PAGE_STRINGS
+    # The OpenSearch ShortName: the <link rel="search"> title must match it
+    # (xoxd_search/default_engine.py, TIN-9053).
+    kwargs['xoxd_engine_name'] = xoxd_default_engine.SHORT_NAME
+    kwargs['xoxd_engine_links'] = xoxd_default_engine.links(locale)
     # The chamber and city marks (xoxd_search/marks.py, TIN-9053): the home
     # page shows them, the About page credits them.
     kwargs['xoxd_marks'] = XOXD_MARKS
@@ -702,8 +708,7 @@ def search():
         # runs every engine once and keeps every result.
         if output_format == 'html' and xoxd_runtime.config().two_phase_html:
             _, sse_session_id = search_obj.search_two_phase()
-            search_obj.result_container.close()
-            result_container = search_obj.result_container
+            result_container = search_obj.finish()
         else:
             result_container = search_obj.search()
 
@@ -924,6 +929,31 @@ def info(pagename, locale):
         active_page=page,
         active_pagename=pagename,
     )
+
+
+@app.route('/default-search', methods=['GET'])
+def default_search():
+    """Make this your search engine: one guide per browser (TIN-9053). The
+    extension buttons show only when XOXD_FIREFOX_ADDON_URL or
+    XOXD_CHROME_EXTENSION_URL names its store page."""
+    return render(
+        'default_search.html',
+        xoxd_engine=xoxd_default_engine.context(
+            sxng_request.preferences.get_value('locale'), url_for('index', _external=True)
+        ),
+    )
+
+
+@app.route('/addons/firefox/<name>', methods=['GET'])
+def xoxd_firefox_addon(name):
+    """The self-hosted Firefox add-on (TIN-9053): the signed .xpi as
+    application/x-xpinstall, so Firefox offers to install it, and
+    updates.json, built from the signed files present. With none, 404."""
+    found = xoxd_addons.serve(name, xoxd_addons.addon_dir())
+    if found is None:
+        return Response('Not Found', status=404, mimetype='text/plain')
+    body, mimetype, cache = found
+    return Response(response=body, status=200, mimetype=mimetype, headers={'Cache-Control': cache})
 
 
 @app.route('/autocompleter', methods=['GET'])
@@ -1318,6 +1348,7 @@ def robots():
     return Response(
         """User-agent: *
 Allow: /info/en/about
+Allow: /default-search
 Disallow: /stats
 Disallow: /image_proxy
 Disallow: /preferences
@@ -1329,17 +1360,16 @@ Disallow: /*?*q=*
 
 @app.route('/opensearch.xml', methods=['GET'])
 def opensearch():
-    method = sxng_request.preferences.get_value('method')
     autocomplete = sxng_request.preferences.get_value('autocomplete')
 
-    # chrome/chromium only supports HTTP GET....
-    if sxng_request.headers.get('User-Agent', '').lower().find('webkit') >= 0:
-        method = 'GET'
-
-    if method not in ('POST', 'GET'):
-        method = 'GET'
-
-    ret = render('opensearch.xml', opensearch_method=method, autocomplete=autocomplete)
+    # A browser's default engine runs a GET address, whatever the visitor's
+    # form method (TIN-9053). Upstream sent POST to every browser but WebKit.
+    # Every address is absolute, the icons too (xoxd_search/default_engine.py).
+    ret = render(
+        'opensearch.xml',
+        autocomplete=autocomplete,
+        xoxd_engine=xoxd_default_engine.opensearch(url_for('index', _external=True)),
+    )
     resp = Response(response=ret, status=200, mimetype="application/opensearchdescription+xml")
     return resp
 

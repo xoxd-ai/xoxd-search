@@ -10,6 +10,8 @@
 <div class="index">
     <div class="title"><h1>{{ xoxd_brand.DISPLAY_NAME }}</h1><p class="xoxd-credit">{{ xoxd_brand.CREDIT }}</p><p class="xoxd-phonetic" id="xoxd-phonetic"></p></div>
     {% include 'simple/simple_search.html' %}
+    {#- The guide to making this the browser's search engine (TIN-9053). -#}
+    <p class="xoxd-engine-link"><a href="{{ url_for('default_search') }}"{% if xoxd_engine_links.english %} lang="en"{% endif %}>{{ xoxd_engine_links.home }}</a></p>
 </div>
 <p class="xoxd-photo-credit"{% if xoxd_stage.english %} lang="en" dir="ltr"{% endif %}>{{ xoxd_stage.credit }}</p>
 {#- The chamber and city marks (xoxd_search/marks.py): "Chamber and city, no

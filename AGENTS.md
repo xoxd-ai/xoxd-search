@@ -90,6 +90,9 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_EMBED_VECTOR_TTL` | Seconds Valkey keeps a query vector, default 900. 0: off |
 | `XOXD_COUNTER_INTERVAL` | Seconds between cache counter lines in the log, default 300. 0: no line |
 | `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
+| `XOXD_FIREFOX_ADDON_URL` | Where "Add to Firefox" on `/default-search` points. Empty by default. Self-hosted, Jess's ruling: `https://search.xoxd.ai/addons/firefox/great-falls-metasearch-<version>.xpi`, which shows the button only while the image has that signed file. An addons.mozilla.org page also counts. Any other value shows nothing |
+| `XOXD_ADDON_DIR` | Where the signed Firefox files are. Unset: `/usr/local/searxng/xoxd_addons`, which the image fills from `extensions/signed/` |
+| `XOXD_CHROME_EXTENSION_URL` | The extension's chromewebstore.google.com page, for "Add to Chrome". The same rules |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
 `GRANIAN_BACKPRESSURE=16` (`image/BUILD.bazel`, `//tests:image_test`). A
@@ -285,6 +288,47 @@ row", "Follow the device" and the four extras.
 - No template carries the `challenge-platform` script seen on the live page.
   It probably comes from the Cloudflare edge. Not verified.
 
+## Default search engine
+
+Jess, December 10 2026, TIN-9053: step by step guides or one click installs
+to make this the browser's search engine.
+
+- No page can set a browser's default engine. `opensearch.xml` advertises
+  the engine: ShortName "Great Falls" (16 characters at most, and the
+  `<link rel="search">` title must match it), LongName "Great Falls
+  Metasearch", a GET search address whatever the form method, the
+  `/autocompleter` suggestions address and absolute icons from
+  `theme/icons`. `xoxd_search/default_engine.py` holds the values.
+- `/default-search` is the fork's own route and `default_search.html`, linked
+  under the home page box and from About. Every guide is in the markup.
+  `theme/xoxd-default-search.js` reads the user agent and shows that
+  browser's guide first. Chrome, Firefox, Edge and Opera on iPhone and iPad
+  match no guide, so they see every guide. It makes no request and stores
+  nothing. The words
+  are English only, in `default_engine.WORDS`, and `NEEDS_TRANSLATION` names
+  the locales the translation pass owes.
+- `extensions/` holds the Firefox and Chrome packages: a manifest and icons
+  each, `chrome_settings_overrides.search_provider` with `is_default`.
+  `extensions/README.md` has the store text and the steps only Jess can do.
+  The buttons show when the two store variables above are set.
+- Jess, December 10 2026, on the stores: "Chrome Web Store" and "Firefox,
+  self-hosted". Mozilla signs the Firefox add-on unlisted, and this image
+  serves it: `/addons/firefox/<name>.xpi` as `application/x-xpinstall` and
+  `/addons/firefox/updates.json`, built from the files in
+  `extensions/signed/` (`xoxd_search/addons.py`). With no signed file both
+  answer 404. The add-on id `great-falls-metasearch@xoxd.ai` can never
+  change.
+- The icons are the xoxd.ai heron (Jess: "xoxd.ai heron").
+  `tools/build_icons.py` draws them and `theme/icons/NOTICE` credits the
+  drawing. `tools/package_extensions.py` builds the two zips the same way
+  every time. The zips are never committed.
+- `//tests:default_engine_test`, `//tests:extensions_test` and
+  `//tests:addons_test` hold this.
+  Flask is not in the test environment. The test runs the bodies of
+  `opensearch()` and `default_search()` from `webapp.py` with stand-ins for
+  `render`, `url_for` and the request. The URL map and `webapp.render()`
+  stay unpinned.
+
 ## Typeahead embedder
 
 The candidate model is `multilingual-e5-small` (intfloat, MIT licence, 384
@@ -356,6 +400,33 @@ holds no preference, so `pg_cache` neither reads nor stores a row for a search
 with that plugin on (`PER_VISITOR_PLUGINS`). Such a search counts as
 `per_visitor`, never as a miss, and leaves the Valkey vector cache alone.
 `//tests:latency_test` holds it.
+
+### Instant answers and the cache
+
+Jess ruled on December 10 2026 (TIN-9053) that search turns on "All upstream
+defaults" for plugins. Each answer source works as follows at the pin:
+
+| Query form | Source | Note |
+|---|---|---|
+| `2+2*3` | `calculator` | Client side since upstream `fb089ae297`. The HTML page answers in the browser. JSON never carries it |
+| `10 km to mi`, `3 km in m` | `unit_converter` | The target must be a unit symbol: `mi`, not `miles` |
+| `user-agent`, `ip` | `self_info` | The query must start with the keyword. `what is my user agent` gets no answer |
+| `md5 hello` | `hash_plugin` | |
+
+`pg_cache` stores its row from `SearchWithPlugins.after_close`, after the
+container closes. Before, its `post_search` read the ordered results, which
+closed the container. The plugin set is a Python set, so its order differs by
+process. Every plugin that ran after `pg_cache` lost its answer on a fresh
+search.
+
+A row keeps its engines' plain text answers and infoboxes after its results.
+Each one is a dict with the key `xoxd_extra` and no top-level `url`, so
+`restore_results` and older images skip it. `result_count` counts results
+only. Only an exact hit shows them again. A semantic hit is a different
+query, so its sums and conversions would be wrong. Plugin and answerer
+answers are never stored. Plugins answer again on every hit, and `self_info`
+answers with the visitor's address. A query whose first word names an
+answerer (`random`, `avg` and the rest) reads no row.
 
 ## Cache schema rollout and rollback
 
