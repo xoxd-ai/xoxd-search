@@ -26,6 +26,8 @@
   "overlay_files": [
     "searx/botdetection/ip_limit.py",
     "searx/botdetection/valkeydb.py",
+    "searx/engines/podcastindex.py",
+    "searx/engines/reddit.py",
     "searx/infopage/de/about.md",
     "searx/infopage/en/about.md",
     "searx/infopage/fa_IR/about.md",

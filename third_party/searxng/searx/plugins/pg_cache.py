@@ -22,6 +22,7 @@ import typing as t
 import searx.valkeydb
 from searx.plugins import Plugin, PluginInfo
 
+from xoxd_search import counters as ctr
 from xoxd_search import migrate, runtime
 from xoxd_search.cache import Fresh, SearchParams, restore_results, serialize_results
 
@@ -29,6 +30,19 @@ if t.TYPE_CHECKING:
     from searx.extended_types import SXNG_Request
     from searx.plugins import PluginCfg
     from searx.search import SearchWithPlugins
+
+
+# Plugins whose results depend on the visitor's own preferences. The cache key
+# holds no preference, so a search with one of them on neither reads nor stores
+# a row. oa_doi_rewrite is off by default, but a visitor can turn it on and pick
+# any doi_resolver; a stored row would hand that resolver's links to everyone
+# who asks the same or a close query (TIN-9053, xoxd-search#13 review).
+PER_VISITOR_PLUGINS = frozenset({"oa_doi_rewrite"})
+
+
+def per_visitor(search) -> bool:
+    """True when the visitor turned on a plugin that rewrites results per visitor."""
+    return not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ())
 
 
 class SXNGPlugin(Plugin):
@@ -74,6 +88,13 @@ class SXNGPlugin(Plugin):
         counter = runtime.client_counter(valkey)
         if counter is not None:
             counter.record(params.query, getattr(request, "remote_addr", None))
+        if per_visitor(search):
+            # Not a lookup, so neither a hit nor a miss. The vector cache and
+            # the store stay untouched.
+            cache.counters.add(ctr.PER_VISITOR)
+            search._pg_cache_hit = False  # pylint: disable=protected-access
+            search._xoxd_skip_store = True  # pylint: disable=protected-access
+            return True
         # Query vectors are shared through Valkey, so a repeat on the other
         # pod needs no embed call. Without Valkey every lookup embeds.
         cache.use_valkey(valkey)
@@ -147,6 +168,7 @@ class SXNGPlugin(Plugin):
             getattr(search, "_pg_cache_hit", False)
             or getattr(search, "_xoxd_partial", False)
             or getattr(search, "_xoxd_skip_store", False)
+            or per_visitor(search)
         ):
             return None
         cache = runtime.result_cache()

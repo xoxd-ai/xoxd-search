@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from fakes import FakeDB, FakeGateway, axis  # noqa: E402
 
-from xoxd_search import cache  # noqa: E402
+from xoxd_search import cache, counters  # noqa: E402
 from xoxd_search.config import Config  # noqa: E402
 from xoxd_search.embed import EmbedClient  # noqa: E402
 
@@ -312,9 +312,10 @@ class _Container:
 
 
 class _Search:
-    def __init__(self, fail):
+    def __init__(self, fail, user_plugins=("pg_cache",)):
         self.search_query = _Query()
         self.result_container = _Container(fail)
+        self.user_plugins = list(user_plugins)
 
 
 def test_the_plugin_answers_a_hit_and_stores_nothing(monkeypatch):
@@ -329,6 +330,43 @@ def test_the_plugin_answers_a_hit_and_stores_nothing(monkeypatch):
     writes = db.statements.count(cache.STORE_SQL)
     plugin.post_search(None, search)
     assert db.statements.count(cache.STORE_SQL) == writes
+
+
+def test_a_per_visitor_plugin_neither_reads_nor_stores_a_row(monkeypatch):
+    # TIN-9053, xoxd-search#13 review: with oa_doi_rewrite on, the results carry
+    # this visitor's doi_resolver links. The cache key holds no preference, so
+    # a stored row would serve those links to every later visitor.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    rc.store(p, [{"url": "https://old.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    valkey_calls = []
+    monkeypatch.setattr(rc, "use_valkey", valkey_calls.append)
+    reads = len(db.statements)
+    search = _Search(fail=False, user_plugins=("pg_cache", "oa_doi_rewrite"))
+    assert plugin.pre_search(None, search) is True  # the engines answer
+    assert search.result_container.taken == []
+    assert len(db.statements) == reads
+    # Not a lookup: neither a hit nor a miss, and the vector cache stays unset.
+    snap = rc.counters.snapshot()
+    assert snap[counters.PER_VISITOR] == 1
+    assert (snap[counters.EXACT_HIT], snap[counters.SEMANTIC_HIT], snap[counters.MISS]) == (0, 0, 0)
+    assert valkey_calls == []
+    plugin.post_search(None, search)
+    assert len(db.statements) == reads
+    assert db.rows[p.key]["results"] == [{"url": "https://old.test/", "engine": "bing"}]
+    # post_search refuses on its own too, whatever pre_search left behind.
+    late = _Search(fail=False, user_plugins=("oa_doi_rewrite",))
+    plugin.post_search(None, late)
+    assert len(db.statements) == reads
+    # The default set, which rewrites nothing per visitor, still stores.
+    miss = _Search(fail=False, user_plugins=("pg_cache", "tracker_url_remover", "hostnames"))
+    miss.search_query = type("Q", (_Query,), {"query": "other words"})()
+    assert plugin.pre_search(None, miss) is True
+    stores = db.statements.count(cache.STORE_SQL)
+    plugin.post_search(None, miss)
+    assert db.statements.count(cache.STORE_SQL) == stores + 1
 
 
 def test_a_replay_error_runs_the_engines_and_rewrites_the_row_once(monkeypatch):

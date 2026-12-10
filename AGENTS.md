@@ -44,9 +44,9 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
   halfvec(384), HNSW cosine, with its model in `suggest_embed_model`
   (migration 0003). It is off until `XOXD_SUGGEST_EMBED_URL` is set. The two
   spaces never mix. See "Typeahead embedder".
-- A deploy's settings must name only engines the pinned upstream has.
-  `reddit` and `podcastindex` left upstream before the pin. See "Engines
-  removed upstream".
+- A deploy's settings must name only engines the image has. `reddit` and
+  `podcastindex` left upstream before the pin and come back as keyed overlay
+  files. See "Engines removed upstream".
 - The page loads no third-party font, script or stylesheet. `//tests:theme_test`
   refuses a remote `url()` or an `@import`.
 - No dataset or model download on sting. No GitHub hosted runner.
@@ -165,8 +165,8 @@ shared by searches and the typeahead.
   by vectors of those queries for 15 minutes. A vector can be partly
   inverted to its text.
 - `xoxd_search/counters.py` counts exact hits, semantic hits, misses, the
-  reason a miss had no semantic lookup, dropped stores and Valkey vector
-  hits. Each process logs one `cache counters` line per
+  reason a miss had no semantic lookup, dropped stores, Valkey vector hits
+  and searches that skip the cache for a per-visitor plugin. Each process logs one `cache counters` line per
   `XOXD_COUNTER_INTERVAL`, counts only.
 
 `xoxd_search/brand.py` holds Jess's wording from TIN-8889 `edc04c4a`: the name
@@ -352,14 +352,35 @@ latency of the small model on the gateway is measured.
 
 Upstream removed two engines before the pin `fd29de6c55`: `reddit` in
 `702f702f9b` ("requires authentication now") and `podcastindex` in
-`f5be39e245`. The vendoring list is not the cause: `paths` carries the whole
-`searx` tree, and the tree has neither module. The image's default
-`settings.yml` names neither engine. The load errors come from the deploy's
-settings: blahaj `tofu/stacks/searxng/modules/searxng/templates/settings.yml.tftpl`
-still has a `podcastindex` entry and a `reddit` entry, and
-`use_default_settings: true` adds them to the defaults. The fix is to delete
-those two entries in blahaj. `//tests:settings_test` holds this repository's
-side: every engine the default settings name has a module.
+`f5be39e245` (podcastindex.org added a proof-of-work challenge). Jess,
+December 10 2026 (TIN-9053): "Add the engine files". Both are overlay files,
+first restored byte for byte from the parent of each removal commit, then
+moved to the official, keyed APIs:
+
+| Engine | Settings keys | API |
+|---|---|---|
+| `reddit` | `client_id`, `client_secret` of a reddit script app | Application-only OAuth token, then `oauth.reddit.com/search` |
+| `podcastindex` | `api_key`, `api_secret` from api.podcastindex.org | `api/1.0/search/byterm`, signed per request |
+
+Without its keys an engine's `setup` refuses, which logs a load error. So the
+image's default `settings.yml` names neither, and a deploy names each one only
+when it has the keys. `//tests:engines_test` holds both engines and
+`//tests:settings_test` holds the default settings.
+
+A key missing from the settings is read from the environment:
+`XOXD_REDDIT_CLIENT_ID`, `XOXD_REDDIT_CLIENT_SECRET`,
+`XOXD_PODCASTINDEX_API_KEY` and `XOXD_PODCASTINDEX_API_SECRET`. blahaj mounts
+them from a Secret, so its settings ConfigMap holds no key.
+A wrong reddit id or secret raises `SearxEngineAccessDeniedException`, so
+SearXNG suspends the engine. A new reddit app needs reddit's approval for API
+access before its keys work.
+
+The image enables the upstream default plugins. `oa_doi_rewrite` is off by
+default but a visitor can turn it on and pick a DOI resolver. The cache key
+holds no preference, so `pg_cache` neither reads nor stores a row for a search
+with that plugin on (`PER_VISITOR_PLUGINS`). Such a search counts as
+`per_visitor`, never as a miss, and leaves the Valkey vector cache alone.
+`//tests:latency_test` holds it.
 
 ## Cache schema rollout and rollback
 
