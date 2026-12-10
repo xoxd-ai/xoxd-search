@@ -584,6 +584,47 @@ def test_an_answerer_query_reads_no_row(monkeypatch):
     assert search.result_container.taken == []
 
 
+def _onion_query(query):
+    """A query class that sends torch, with torch loaded in the onions category."""
+    sys.modules["searx.engines"].engines.update({
+        "torch": type("E", (), {"categories": ["onions", "other"]})(),
+    })
+    torch_ref = type("Ref", (), {"name": "torch"})()
+    return type("Q", (_Query,), {"query": query, "engineref_list": [torch_ref]})
+
+
+def test_an_onion_search_is_never_stored_on_the_deferred_path(monkeypatch):
+    # xoxd-search#17 moved the store after the container closes. An onion
+    # search must still never read, store, refresh or count as anything but
+    # onion_search, even with an answerer keyword and a per-visitor plugin.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    rc.store(params("random onion"), [{"url": "https://r.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    lookups, refreshes = [], []
+    monkeypatch.setattr(rc, "lookup", lambda p: lookups.append(p))
+    monkeypatch.setattr(rc, "refresh", lambda *a, **kw: refreshes.append(a))
+    search = _HookedSearch(query="random onion")
+    search.search_query = _onion_query("random onion")()
+    search.user_plugins.append("oa_doi_rewrite")
+    writes = db.statements.count(cache.STORE_SQL)
+    assert plugin.pre_search(None, search) is True
+    assert search.result_container.taken == []
+    plugin.post_search(None, search)
+    assert search.after_close == []
+    search.result_container.extend("torch", [{"answer": "an onion answer"}])
+    search.result_container.extend("torch", [{"infobox": "Onion", "id": "x", "urls": []}])
+    search.finish()
+    # The deferred store refuses on its own too.
+    plugin._store(rc, search)  # pylint: disable=protected-access
+    assert db.statements.count(cache.STORE_SQL) == writes
+    assert lookups == [] and refreshes == []
+    snap = rc.counters.snapshot()
+    assert snap[counters.ONION_SEARCH] == 1
+    assert snap[counters.PER_VISITOR] == 0
+    assert (snap[counters.EXACT_HIT], snap[counters.SEMANTIC_HIT], snap[counters.MISS]) == (0, 0, 0)
+
+
 def test_search_with_plugins_closes_before_the_deferred_work():
     src = (SEARX / "search" / "__init__.py").read_text()
     tree = ast.parse(src)

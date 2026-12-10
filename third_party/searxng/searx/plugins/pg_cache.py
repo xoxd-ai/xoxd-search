@@ -84,11 +84,12 @@ def onion_search(search) -> bool:
 
 def skip_reason(search) -> str | None:
     """The counter a search that neither reads nor stores a row adds, or None
-    when the cache serves it."""
-    if not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ()):
-        return ctr.PER_VISITOR
+    when the cache serves it. An onion search counts as ``onion_search`` even
+    with a per-visitor plugin on."""
     if onion_search(search):
         return ctr.ONION_SEARCH
+    if not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ()):
+        return ctr.PER_VISITOR
     return None
 
 
@@ -288,6 +289,11 @@ class SXNGPlugin(Plugin):
         return None
 
     def _store(self, cache, search: "SearchWithPlugins") -> None:
+        if per_visitor(search):
+            # The deferred store checks again: nothing it writes, results,
+            # answers or infoboxes, may come from an onion or per-visitor
+            # search (TIN-9053).
+            return None
         params = SearchParams.from_search_query(search.search_query)
         try:
             results = snapshot(search.result_container)
