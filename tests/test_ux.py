@@ -60,7 +60,7 @@ def test_busy_script_loads_on_every_page_and_the_line_is_empty_without_scripts()
         html = (TEMPLATES / name).read_text()
         form = html[html.index("<form") : html.index("</form>")]
         # Inside the form, empty in the markup: without scripts nothing shows.
-        assert re.search(r'<p id="xoxd-busy-line" class="xoxd-busy-line" role="status" data-text="[^"]*"></p>', form), name
+        assert re.search(r'<p id="xoxd-busy-line" class="xoxd-busy-line" data-text="[^"]*"></p>', form), name
     assert "display: none" in block(CSS, ".xoxd-busy-line:empty")
     # The image ships the script beside the stylesheet.
     assert '"//theme:xoxd-busy.js",' in (ROOT / "image/BUILD.bazel").read_text()
@@ -183,3 +183,198 @@ def test_typeahead_list_has_listbox_semantics():
     ):
         assert needle in js, needle
     assert "clip-path: inset(50%)" in block(CSS, ".xoxd-visually-hidden")
+
+
+# --- UX pass of December 9 (TIN-8889) -------------------------------------------
+
+WEBAPP = (SEARX / "webapp.py").read_text()
+
+
+def test_the_form_sends_auto_unless_the_visitor_chose_a_language():
+    # The hidden field renders current_language, which render() fills.
+    html = (TEMPLATES / "simple_search.html").read_text()
+    assert '<input type="hidden" name="language" value="{{ current_language }}" >' in html
+    # A saved setting, a settings link or a language field is the visitor's choice.
+    pre = WEBAPP[WEBAPP.index("def pre_request") :]
+    chosen = pre[pre.index("sxng_request.xoxd_language_chosen = (") : pre.index("preferences.parse_dict(sxng_request.cookies)")]
+    for source in (
+        "'language' in sxng_request.cookies",
+        "'language' in sxng_request.form",
+        "'language' in sxng_request.args",
+        "'preferences' in sxng_request.form",
+        "'preferences' in sxng_request.args",
+    ):
+        assert source in chosen, source
+    # Otherwise the form sends "auto" in place of the deploy default. "auto"
+    # follows the browser's header (see test_auto_follows_the_browser_header_not_the_query).
+    # A locked language setting still wins.
+    render = WEBAPP[WEBAPP.index("def render(") : WEBAPP.index("def pre_request")]
+    body = render[render.index("if 'current_language' not in kwargs:") :]
+    body = body[: body.index("# values from settings")]
+    assert "if not getattr(sxng_request, 'xoxd_language_chosen', True) and 'language' not in sxng_request.preferences.cfg.lock:" in body
+    assert "kwargs['current_language'] = 'auto'" in body
+    # The result page keeps the language the search ran with.
+    assert "current_language = selected_locale," in WEBAPP
+
+
+def test_result_title_and_snippet_follow_their_own_direction():
+    macros = (TEMPLATES / "macros.html").read_text()
+    assert '<h3 dir="auto">{{ result_link(result.url, result.title|safe) }}</h3>' in macros
+    for path in sorted((TEMPLATES / "result_templates").glob("*.html")):
+        if path.name == "code.html":
+            continue  # source code reads left to right
+        html = path.read_text()
+        assert '<p class="content">' not in html, path.name
+    assert '<p class="content" dir="auto">' in (TEMPLATES / "result_templates/default.html").read_text()
+
+
+def test_no_tineye_hint_on_the_landing_page():
+    html = (TEMPLATES / "simple_search.html").read_text()
+    assert "TinEye" not in html and "search-hint" not in html
+    assert ".search-hint" not in CSS
+
+
+def test_no_template_loads_a_challenge_script():
+    for path in TEMPLATES.rglob("*.html"):
+        html = path.read_text()
+        assert "challenge-platform" not in html and "cdn-cgi" not in html, path.name
+
+
+def test_busy_form_is_aria_busy_and_the_empty_line_is_no_live_region():
+    js = code(BUSY_JS)
+    assert 'form.setAttribute("aria-busy", "true");' in js
+    assert 'form.removeAttribute("aria-busy");' in js
+    for name in ("simple_search.html", "search.html"):
+        html = (TEMPLATES / name).read_text()
+        line = html[html.index('<p id="xoxd-busy-line"') :]
+        line = line[: line.index("</p>")]
+        assert "role=" not in line and "aria-live" not in line, name
+    # The header comment matches: no line says the engines are being asked.
+    assert "says the engines are" not in BUSY_JS
+
+
+# --- What "auto" does in the vendored tree (TIN-9053) ----------------------------
+
+
+def _client_pref_class(babel_stub):
+    """searx.preferences.ClientPref, compiled from the vendored source."""
+    source = (SEARX / "preferences.py").read_text()
+    tree = ast.parse(source)
+    node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ClientPref")
+    node.decorator_list = []
+    namespace = {"babel": babel_stub, "SXNG_Request": object, "__name__": "client_pref_under_test"}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "preferences.py", "exec"), namespace)  # noqa: S102
+    return namespace["ClientPref"]
+
+
+def _webadapter(monkeypatch):
+    """searx/webadapter.py over stub searx modules: no engine, no network."""
+    import collections
+    import importlib.util
+    import sys
+    import types
+
+    class SearxParameterException(Exception):
+        pass
+
+    class RawTextQuery:
+        def __init__(self, query, disabled_engines):
+            self.query, self.languages, self.specific = query, [], False
+            self.timeout_limit = self.external_bang = None
+            self.redirect_to_first_result = False
+
+        def getQuery(self):  # noqa: N802 (upstream name)
+            return self.query
+
+    class SearchQuery:
+        def __init__(self, query, engineref_list, lang, *args, **kwargs):
+            self.query, self.engineref_list, self.lang = query, engineref_list, lang
+
+    general = types.SimpleNamespace(name="stub")
+    stubs = {
+        "searx": types.ModuleType("searx"),
+        "searx.exceptions": types.SimpleNamespace(SearxParameterException=SearxParameterException),
+        "searx.webutils": types.SimpleNamespace(VALID_LANGUAGE_CODE=re.compile(r"^[a-z]{2,3}(-[a-zA-Z]{2})?$")),
+        "searx.query": types.SimpleNamespace(RawTextQuery=RawTextQuery),
+        "searx.engines": types.SimpleNamespace(categories={"general": [general]}, engines={}),
+        "searx.search": types.ModuleType("searx.search"),
+        "searx.search.models": types.SimpleNamespace(
+            SearchQuery=SearchQuery, EngineRef=collections.namedtuple("EngineRef", "name category")
+        ),
+        "searx.preferences": types.SimpleNamespace(Preferences=object),
+    }
+    for name, mod in stubs.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    # The vendored regex is the one stubbed above.
+    assert "VALID_LANGUAGE_CODE = re.compile(r'^[a-z]{2,3}(-[a-zA-Z]{2})?$')" in (SEARX / "webutils.py").read_text()
+    spec = importlib.util.spec_from_file_location("webadapter_under_test", SEARX / "webadapter.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _Locale:
+    """The two attributes ClientPref reads from a babel.Locale."""
+
+    def __init__(self, language, territory=None):
+        self.language, self.territory = language, territory
+
+    @classmethod
+    def parse(cls, tag, sep="_"):
+        parts = tag.split(sep)
+        if not re.fullmatch(r"[a-z]{2,3}", parts[0]):
+            raise ValueError(tag)
+        return cls(parts[0], parts[1].upper() if len(parts) > 1 else None)
+
+
+def _babel_stub():
+    import types
+
+    core = types.SimpleNamespace(UnknownLocaleError=LookupError)
+    return types.SimpleNamespace(Locale=_Locale, core=core)
+
+
+def _search_lang(monkeypatch, accept_language):
+    import types
+
+    webadapter = _webadapter(monkeypatch)
+    ClientPref = _client_pref_class(_babel_stub())
+    headers = {} if accept_language is None else {"Accept-Language": accept_language}
+    client = ClientPref.from_http_request(types.SimpleNamespace(headers=headers))
+    preferences = types.SimpleNamespace(
+        cfg=types.SimpleNamespace(lock=[]),
+        client=client,
+        engines=types.SimpleNamespace(get_disabled=lambda: []),
+        get_value=lambda name: {"language": "en", "safesearch": 0, "categories": ["general"]}[name],
+    )
+    # The form as the landing page sends it with no language chosen.
+    form = {"q": "Muqdisho waa caasimadda Soomaaliya", "language": "auto"}
+    search_query, _raw, _unknown, _notoken, selected = webadapter.get_search_query_from_webapp(preferences, form)
+    return search_query.lang, selected
+
+
+def test_auto_follows_the_browser_header_not_the_query(monkeypatch):
+    # A Somali query from an en-US browser runs as en-US: no detector is wired in.
+    assert _search_lang(monkeypatch, "en-US,en;q=0.9") == ("en-US", "auto")
+    # A Somali browser gets Somali.
+    assert _search_lang(monkeypatch, "so") == ("so", "auto")
+    # No header: every language.
+    assert _search_lang(monkeypatch, None) == ("all", "auto")
+
+
+def test_no_language_detector_is_wired_into_the_vendored_tree():
+    for path in SEARX.rglob("*.py"):
+        text = path.read_text()
+        assert "lid.176" not in text and "import fasttext" not in text, path.name
+
+
+def test_docs_say_what_auto_does():
+    comment = WEBAPP[WEBAPP.index("if 'current_language' not in kwargs:") :]
+    comment = comment[: comment.index("kwargs['current_language'] = 'auto'")]
+    assert "language of the query" not in comment
+    assert "Accept-Language" in comment and '"all"' in comment
+    agents = " ".join((ROOT / "AGENTS.md").read_text().split())
+    assert "the browser's header then no longer pick" not in agents
+    assert "maps `auto` to the browser's `Accept-Language` tag" in agents
+    assert "a Somali query from an `en-US` browser still runs as `en-US`" in agents
+    assert "the settings page shows `auto` selected too" in agents

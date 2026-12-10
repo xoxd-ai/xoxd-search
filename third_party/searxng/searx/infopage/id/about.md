@@ -20,8 +20,6 @@ Buat SearXNG lebih baik.
 
 ## Kenapa menggunakan SearXNG?
 
-- SearXNG mungkin tidak menawarkan Anda hasil yang dipersonalisasikan seperti
-  Google, tetapi tidak membuat sebuah profil tentang Anda.
 - SearXNG adalah perangkat lunak bebas, kodenya 100% terbuka, dan semuanya
   dipersilakan untuk membuatnya lebih baik.
 
@@ -58,9 +56,6 @@ Anda; lain lagi, SearXNG dapat diatur sebagai mesin pencarian bawaan.
 berguna tentang mesin pencarian yang digunakan.
 
 ## Bagaimana caranya untuk membuat SearXNG milik saya?
-
-SearXNG menghargai kekhawatiran Anda tentang pencatatan (*log*), jadi ambil
-kodenya dari [sumber SearXNG] dan jalankan sendiri!
 
 Tambahkan instansi Anda ke [daftar instansi
 publik]({{get_setting('brand.public_instances')}}) ini untuk membantu orang lain

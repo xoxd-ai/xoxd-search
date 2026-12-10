@@ -155,10 +155,27 @@ both out until Jess writes the final words.
   The five non-English lines are model drafts, marked by a Jinja comment. The
   upstream promises of no stored search data and no third-party sharing are
   removed in every shipped locale. `//tests:brand_test` holds them out.
-- The English About page is headed "About Great Falls Metasearch". It drops
-  the upstream lines that the site "doesn't generate a profile about you" and
-  on logs: the build keeps each search and its results in a cache and counts
-  hashed addresses.
+- The English About page is headed "About Great Falls Metasearch". Every
+  shipped locale drops the upstream lines that the site "doesn't generate a
+  profile about you" and on logs: the build keeps each search and its results
+  in a cache and counts hashed addresses.
+- The busy sign sets `aria-busy="true"` on the form. The busy line under the
+  box is empty and is not a live region.
+- A search form sends `language=auto` unless the visitor chose a language: a
+  saved setting, a settings link or a `language` field on the request. The
+  deploy's `default_lang` then no longer picks the search language.
+  `searx/webadapter.py` maps `auto` to the browser's `Accept-Language` tag,
+  or to `all` when the request has no such header. Nothing in the vendored
+  tree detects the query's language, so a Somali query from an `en-US`
+  browser still runs as `en-US`. Searching it as Somali needs query
+  detection or `all`, a separate change. A locked `language` setting still
+  wins. A URL search with no `language` field still uses the preference.
+- With no language cookie, the settings page shows `auto` selected too:
+  `render()` fills `current_language` for `preferences.html` as well. Saving
+  the page untouched stores `auto` in the cookie.
+- Each result title and snippet carries `dir="auto"`. `code.html` does not.
+- No template carries the `challenge-platform` script seen on the live page.
+  It probably comes from the Cloudflare edge. Not verified.
 
 ## Typeahead embedder
 

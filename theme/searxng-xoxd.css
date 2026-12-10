@@ -196,13 +196,7 @@
 	outline-offset: 2px;
 }
 
-/* Homepage hint and category pills from the k8s overlay. */
-.search-hint {
-	text-align: center;
-	font-size: 0.85rem;
-	color: var(--color-result-url-font);
-}
-
+/* Homepage category pills from the k8s overlay. */
 .category-pills {
 	display: flex;
 	flex-wrap: wrap;
@@ -317,7 +311,7 @@ form.xoxd-busy #send_search::after {
 	}
 }
 
-/* Reduced motion: no spinner. The dimmed button and the line carry the sign. */
+/* Reduced motion: no spinner. The dimmed button carries the sign. */
 @media (prefers-reduced-motion: reduce) {
 	form.xoxd-busy #send_search::after {
 		content: none;

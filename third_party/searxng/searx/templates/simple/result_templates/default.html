@@ -6,7 +6,7 @@
 <p class="altlink"><a class="btn-collapse collapsed media-loader disabled_if_nojs" data-target="#result-media-{{ index }}" data-btn-text-collapsed="{{ _('show media') }}" data-btn-text-not-collapsed="{{ _('hide media') }}">{{ icon_small('play') }} {{ _('show media') }}</a></p>
 {%- endif %}
 {%- if result.content %}
-  <p class="content">
+  <p class="content" dir="auto">
     {{ result.content|safe }}
   </p>
 {%- else %}

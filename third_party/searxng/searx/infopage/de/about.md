@@ -19,8 +19,6 @@ Werden Sie Teil des Projekts und unterstützen Sie SearXNG:
 
 ## Warum sollte ich SearXNG benutzen?
 
-- SearXNG bietet Ihnen vielleicht nicht so personalisierte Ergebnisse wie
-  Google, aber es erstellt auch kein Profil über Sie.
 - SearXNG ist freie Software, der Code ist zu 100% offen und jeder ist
   willkommen ihn zu verbessern.
 

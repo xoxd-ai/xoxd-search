@@ -6,7 +6,7 @@
 {% if result.shipping %}<div class="result_shipping">{{ result.shipping }}</div></br>{% endif %}
 {% if result.source_country %}<div class="result_source_country">{{ result.source_country }}</div></br>{% endif %}
 {%- if result.content %}
-  <p class="content">
+  <p class="content" dir="auto">
     {{ result.content|safe }}
   </p>
 {% endif -%}
