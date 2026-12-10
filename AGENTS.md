@@ -139,7 +139,10 @@ engines notice "{n} of {total} search engines did not answer.", the About line
 and the footer line on Modal Labs and GCP. The tab title and the wordmark show
 the name, whatever the deploy's `instance_name` says. Two lines stay DRAFT
 placeholders (TIN-8889 `e280c60f`): the storage note after the About text and
-the busy line. Neither states what the service keeps.
+the busy line. Neither states what the service keeps. Neither renders:
+`PAGE_STRINGS` leaves out every name in `DRAFTS`, so the busy sign is the
+spinner alone and About ends with its page text. `//tests:brand_test` holds
+both out until Jess writes the final words.
 
 ## Search page
 
@@ -152,6 +155,10 @@ the busy line. Neither states what the service keeps.
   The five non-English lines are model drafts, marked by a Jinja comment. The
   upstream promises of no stored search data and no third-party sharing are
   removed in every shipped locale. `//tests:brand_test` holds them out.
+- The English About page is headed "About Great Falls Metasearch". It drops
+  the upstream lines that the site "doesn't generate a profile about you" and
+  on logs: the build keeps each search and its results in a cache and counts
+  hashed addresses.
 
 ## Typeahead embedder
 

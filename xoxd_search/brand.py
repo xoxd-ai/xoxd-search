@@ -8,7 +8,8 @@ Those strings are hers and carry no DRAFT mark.
 Two lines are still DRAFT placeholders for her edit, on her answers in
 TIN-8889 ``e280c60f``: the storage note on About and the busy line. Neither
 states what the service keeps, for how long or who receives a search.
-``DRAFTS`` names them.
+``DRAFTS`` names them. No page renders a DRAFT line: ``PAGE_STRINGS`` leaves
+them out until Jess writes the final words.
 
 ``SOURCES`` names the record for each string.
 """
@@ -32,25 +33,26 @@ ENGINES_NOTICE = "{n} of {total} search engines did not answer."
 # Jess, edc04c4a, footer on every page.
 FOOTER = "Backend infrastructure may include offsite burst compute provided by Modal Labs and GCP."
 
-# DRAFT. Placeholder. It stands on the About page, after the page text, where
-# the upstream promises of no stored search data and no third-party sharing
-# stood. It makes no retention claim: the full statement is hers to write.
+# DRAFT. Placeholder, not rendered. Its place is the About page, after the
+# page text, where the upstream promises of no stored search data and no
+# third-party sharing stood. It makes no retention claim: the full statement
+# is hers to write.
 STORAGE_NOTE = "A full statement of what this service keeps is coming."
 
-# DRAFT. Placeholder. It shows under the search box from submit until the
-# result page arrives.
+# DRAFT. Placeholder, not rendered. Its place is under the search box from
+# submit until the result page arrives. Until then the busy sign is the
+# spinner alone.
 BUSY_LINE = "Asking the search engines."
 
 DRAFTS = frozenset({"STORAGE_NOTE", "BUSY_LINE"})
 
 # The lines a template may render, by name. ``MOTTO`` is not here: it is empty
-# and not rendered. ``ABOUT`` is the first paragraph of each about.md.
+# and not rendered. No DRAFT line is here: a placeholder never reaches a
+# visitor. ``ABOUT`` is the first paragraph of each about.md.
 PAGE_STRINGS = {
     "DISPLAY_NAME": DISPLAY_NAME,
     "CREDIT": CREDIT,
     "FOOTER": FOOTER,
-    "STORAGE_NOTE": STORAGE_NOTE,
-    "BUSY_LINE": BUSY_LINE,
 }
 
 SOURCES = {

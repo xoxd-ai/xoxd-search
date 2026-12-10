@@ -1,4 +1,4 @@
-# About SearXNG
+# About Great Falls Metasearch
 
 Great Falls Metasearch is run by xoxd.ai in Lewiston, Maine.
 
@@ -17,8 +17,6 @@ Make SearXNG better:
 
 ## Why use it?
 
-- SearXNG may not offer you as personalized results as Google, but it doesn't
-  generate a profile about you.
 - SearXNG is free software; the code is 100% open, and everyone is welcome to
   make it better.
 
@@ -55,9 +53,6 @@ The {{link('stats page', 'stats')}} contains some useful anonymous usage
 statistics about the engines used.
 
 ## How can I make it my own?
-
-SearXNG appreciates your concern regarding logs, so take the code from the
-[SearXNG sources] and run it yourself!
 
 Add your instance to this [list of public
 instances]({{get_setting('brand.public_instances')}}) to help other people
