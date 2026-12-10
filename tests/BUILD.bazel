@@ -19,6 +19,17 @@ pytest_test(
 )
 
 pytest_test(
+    name = "embed_client_test",
+    size = "small",
+    src = "test_embed_client.py",
+    data = ["//third_party:searxng_searx"],
+    deps = [
+        ":fakes",
+        "//xoxd_search",
+    ],
+)
+
+pytest_test(
     name = "latency_test",
     size = "small",
     src = "test_latency.py",
@@ -159,6 +170,7 @@ test_suite(
     tests = [
         ":brand_test",
         ":cache_test",
+        ":embed_client_test",
         ":image_test",
         ":latency_test",
         ":settings_test",

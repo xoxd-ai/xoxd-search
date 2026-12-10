@@ -31,8 +31,11 @@ import threading
 import time
 import typing as t
 
+from . import counters as ctr
+from . import embed as embed_mod
 from .config import Config
 from .embed import EmbedClient, vector_literal
+from .vectors import VectorCache
 
 log = logging.getLogger("xoxd_search.cache")
 
@@ -348,7 +351,11 @@ class ResultCache:
     write runs on a background thread too.
 
     With a typeahead embedder, a stored query also gets its small vector. That
-    write runs off the request path (``background``) and never fails a search."""
+    write runs off the request path (``background``) and never fails a search.
+
+    With Valkey (``use_valkey``) and ``embed_vector_ttl`` above 0, a query
+    vector is read from Valkey before the gateway is asked, and every vector
+    the gateway returns is kept there. ``counters`` counts each lookup."""
 
     EMBED_WORKERS = 4
     STORE_WORKERS = 2
@@ -361,8 +368,12 @@ class ResultCache:
         suggest_embedder: EmbedClient | None = None,
         background: t.Callable[[t.Callable[[], None]], None] = _in_background,
         clock: t.Callable[[], float] = time.monotonic,
+        counters: ctr.Counters | None = None,
+        vectors: VectorCache | None = None,
     ):
         self.pool = pool
+        self.counters = counters or ctr.Counters(cfg.counter_interval)
+        self.vectors = vectors
         self.embedder = embedder
         self.cfg = cfg
         self._refreshes = Background(REFRESH_WORKERS, REFRESH_BACKLOG, "xoxd-refresh")
@@ -379,6 +390,24 @@ class ResultCache:
         self._background = background
         self._index_lock = threading.Lock()
         self._indexing = 0
+
+    def use_valkey(self, valkey: t.Any) -> None:
+        """Keep query vectors in ``valkey`` from now on. ``None``, a zero
+        ``embed_vector_ttl`` or no embedder leave the vector cache off."""
+        if valkey is None or self.cfg.embed_vector_ttl <= 0 or self.embedder is None:
+            return
+        if self.vectors is not None and self.vectors.valkey is valkey:
+            return
+        self.vectors = VectorCache(valkey, self.cfg.embed_model, self.cfg.embed_dimensions, self.cfg.embed_vector_ttl)
+
+    def _embed_and_keep(self, query: str) -> tuple[list[float] | None, str | None]:
+        """Ask the gateway, and keep a vector it returns in Valkey."""
+        assert self.embedder is not None
+        vec, reason = self.embedder.embed_result(query)
+        vectors = self.vectors
+        if vec is not None and vectors is not None:
+            vectors.put(query, vec)
+        return vec, reason
 
     def _index_for_suggest(self, params: SearchParams) -> None:
         """Queue the small-space vector of a stored query."""
@@ -512,23 +541,34 @@ class ResultCache:
                 return row
             return None
 
-    def _embed_within_budget(self, query: str) -> tuple[list[float] | None, concurrent.futures.Future | None]:
-        """The vector, or ``None`` and the still running call."""
+    def _embed_within_budget(
+        self, query: str
+    ) -> tuple[list[float] | None, concurrent.futures.Future | None, str | None]:
+        """The vector, or ``None``, the still running call and the counter
+        that names why the search has no vector."""
         assert self.embedder is not None
+        vectors = self.vectors
+        if vectors is not None:
+            vec = vectors.get(query)
+            if vec is not None:
+                self.counters.add(ctr.VECTOR_HIT)
+                return vec, None, None
         budget = self.cfg.embed_request_budget
         if budget <= 0:
-            return self.embedder.embed(query), None
-        fut = self._embeds.submit(self.embedder.embed, query)
+            vec, reason = self._embed_and_keep(query)
+            return vec, None, _skip_counter(reason)
+        fut = self._embeds.submit(self._embed_and_keep, query)
         if fut is None:
             log.info("embed backlog full; search runs without a vector")
-            return None, None
+            return None, None, ctr.SKIP_BACKLOG
         try:
-            return fut.result(timeout=budget), None
+            vec, reason = fut.result(timeout=budget)
+            return vec, None, _skip_counter(reason)
         except concurrent.futures.TimeoutError:
-            return None, fut
+            return None, fut, ctr.SKIP_LATE
         except Exception as exc:  # pylint: disable=broad-except
             log.info("embed failed: %s", exc.__class__.__name__)
-            return None, None
+            return None, None, ctr.SKIP_FAILED
 
     def lookup(self, params: SearchParams) -> Lookup:
         try:
@@ -537,16 +577,20 @@ class ResultCache:
             if not _is_pool_timeout(exc):
                 raise
             log.warning("PG cache pool busy; search runs uncached")
+            self._missed(ctr.SKIP_POOL)
             return Lookup(None, "miss", embed_tried=True)
         if exact is not None:
             results, remaining, count = exact
             due = refresh_due(params.categories, remaining, self.cfg.refresh_ahead_share)
+            self.counters.add(ctr.EXACT_HIT)
             return Lookup(results, "exact", refresh=due, count=count)
 
         if self.embedder is None:
+            self._missed(None)
             return Lookup(None, "miss")
-        vec, pending = self._embed_within_budget(params.query)
+        vec, pending, skipped = self._embed_within_budget(params.query)
         if vec is None:
+            self._missed(skipped or ctr.SKIP_FAILED)
             return Lookup(None, "miss", embed_tried=True, pending=pending)
         try:
             row = self._nearest(params, vec)
@@ -554,10 +598,18 @@ class ResultCache:
             if not _is_pool_timeout(exc):
                 raise
             log.warning("PG cache pool busy; semantic lookup skipped")
+            self._missed(ctr.SKIP_POOL)
             return Lookup(None, "miss", vec, embed_tried=True)
         if row is not None:
+            self.counters.add(ctr.SEMANTIC_HIT)
             return Lookup(_decode(row[1]), "semantic", vec, float(row[3]), embed_tried=True)
+        self._missed(None)
         return Lookup(None, "miss", vec, embed_tried=True)
+
+    def _missed(self, skipped: str | None) -> None:
+        if skipped is not None:
+            self.counters.add(skipped)
+        self.counters.add(ctr.MISS)
 
     def store(
         self,
@@ -574,10 +626,11 @@ class ResultCache:
         if not replayable(results):
             return False
         if embedding is None and pending is None and self.embedder is not None and not embed_tried:
-            embedding = self.embedder.embed(params.query)
+            embedding = self._embed_and_keep(params.query)[0]
         if self.cfg.cache_store_async:
             if self._stores.submit(self._store_later, params, results, embedding, pending, degraded) is None:
                 log.warning("PG cache store backlog full; results not stored")
+                self.counters.add(ctr.STORE_DROPPED)
                 return False
             return True
         if embedding is None and pending is not None and pending.done():
@@ -649,6 +702,7 @@ class ResultCache:
             if not _is_pool_timeout(exc):
                 raise
             log.warning("PG cache pool busy; results not stored")
+            self.counters.add(ctr.STORE_DROPPED)
             return False
         self._index_for_suggest(params)
         return True
@@ -667,6 +721,21 @@ def _hold(cooldowns: dict[str, float], key: str, now: float, seconds: float) -> 
 def _vector_of(fut: concurrent.futures.Future, timeout: float | None = 0) -> list[float] | None:
     """The vector a background embed returned, or ``None``."""
     try:
-        return fut.result(timeout=timeout)
+        got = fut.result(timeout=timeout)
     except Exception:  # pylint: disable=broad-except
         return None
+    # ``_embed_and_keep`` returns the vector and the reason it has none.
+    return got[0] if isinstance(got, tuple) else got
+
+
+_SKIP_COUNTERS = {
+    embed_mod.SKIP_INFLIGHT: ctr.SKIP_INFLIGHT,
+    embed_mod.SKIP_REFUSED: ctr.SKIP_REFUSED,
+}
+
+
+def _skip_counter(reason: str | None) -> str | None:
+    """The counter for an embed that gave no vector, ``None`` when it gave one."""
+    if reason is None:
+        return None
+    return _SKIP_COUNTERS.get(reason, ctr.SKIP_FAILED)
