@@ -20,6 +20,20 @@ if t.TYPE_CHECKING:
 ahmia_blacklist: list[str] = []
 
 
+def tor_in_use() -> bool:
+    """True when every engine goes through Tor, or one engine does on its own.
+
+    xoxd-search overlay (TIN-9053): upstream checks the global switch only. The
+    search.xoxd.ai deploy sends just a few engines through Tor, with
+    ``using_tor_proxy`` on each, so the filter must load for those too."""
+    if get_setting("outgoing.using_tor_proxy"):
+        return True
+    return any(
+        isinstance(engine, dict) and engine.get("using_tor_proxy") is True and engine.get("inactive") is not True
+        for engine in get_setting("engines", None) or ()
+    )
+
+
 @t.final
 class SXNGPlugin(Plugin):
     """Filter out onion results that appear in Ahmia's blacklist (See https://ahmia.fi/blacklist)."""
@@ -45,7 +59,7 @@ class SXNGPlugin(Plugin):
 
     def init(self, app: "flask.Flask") -> bool:  # pylint: disable=unused-argument
         global ahmia_blacklist  # pylint: disable=global-statement
-        if not get_setting("outgoing.using_tor_proxy"):
+        if not tor_in_use():
             # disable the plugin
             return False
         ahmia_blacklist = ahmia_blacklist_loader()

@@ -28,8 +28,9 @@ SKIP_BACKLOG = "skip_backlog"  # the background embed backlog was full
 SKIP_POOL = "skip_pool"  # no PostgreSQL connection within the pool wait
 STORE_DROPPED = "store_dropped"  # store backlog full or no connection
 VECTOR_HIT = "vector_hit"  # the query vector came from Valkey
-# A visitor turned on a plugin in PER_VISITOR_PLUGINS: no lookup and no store,
-# so it is neither a hit nor a miss and stays out of hit_rate.
+# A visitor turned on a plugin in PER_VISITOR_PLUGINS, or the search sent an
+# onion engine: no lookup and no store, so it is neither a hit nor a miss and
+# stays out of hit_rate.
 PER_VISITOR = "per_visitor"
 
 NAMES = (

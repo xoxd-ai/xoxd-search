@@ -58,6 +58,13 @@ pytest_test(
 )
 
 pytest_test(
+    name = "onion_test",
+    size = "small",
+    src = "test_onion.py",
+    data = ["//third_party:searxng_searx"],
+)
+
+pytest_test(
     name = "settings_test",
     size = "small",
     src = "test_settings.py",
@@ -182,6 +189,7 @@ test_suite(
         ":engines_test",
         ":image_test",
         ":latency_test",
+        ":onion_test",
         ":settings_test",
         ":smoke_test",
         ":stage_test",

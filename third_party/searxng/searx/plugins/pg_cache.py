@@ -40,9 +40,30 @@ if t.TYPE_CHECKING:
 PER_VISITOR_PLUGINS = frozenset({"oa_doi_rewrite"})
 
 
+# A search that sends an onion engine neither reads nor stores a row either.
+# ahmia_filter drops onion results on Ahmia's blacklist, but a visitor can turn
+# it off, and the refresh-ahead search runs no plugin at all. A stored row could
+# then hand a blacklisted onion address to a later visitor (TIN-9053).
+ONION_CATEGORY = "onions"
+
+
+def onion_search(search) -> bool:
+    """True when the search sends at least one engine of the onions category."""
+    from searx.engines import engines  # pylint: disable=import-outside-toplevel
+
+    for ref in getattr(search.search_query, "engineref_list", None) or ():
+        engine = engines.get(getattr(ref, "name", None))
+        if engine is not None and ONION_CATEGORY in (getattr(engine, "categories", None) or ()):
+            return True
+    return False
+
+
 def per_visitor(search) -> bool:
-    """True when the visitor turned on a plugin that rewrites results per visitor."""
-    return not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ())
+    """True when the visitor turned on a plugin that rewrites results per visitor,
+    or the search sends an onion engine."""
+    if not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ()):
+        return True
+    return onion_search(search)
 
 
 class SXNGPlugin(Plugin):

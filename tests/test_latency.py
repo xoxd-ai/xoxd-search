@@ -369,6 +369,38 @@ def test_a_per_visitor_plugin_neither_reads_nor_stores_a_row(monkeypatch):
     assert db.statements.count(cache.STORE_SQL) == stores + 1
 
 
+def test_an_onion_search_neither_reads_nor_stores_a_row(monkeypatch):
+    # TIN-9053: ahmia_filter can be turned off by a visitor and the refresh-ahead
+    # search runs no plugin, so a stored onion row could skip the blacklist.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    rc.store(p, [{"url": "https://old.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    sys.modules["searx.engines"].engines.update({
+        "torch": type("E", (), {"categories": ["onions", "other"]})(),
+        "bing": type("E", (), {"categories": ["general", "web"]})(),
+    })
+    ref = type("Ref", (), {})
+    torch_ref, bing_ref = ref(), ref()
+    torch_ref.name, bing_ref.name = "torch", "bing"
+    reads = len(db.statements)
+    search = _Search(fail=False)
+    search.search_query = type("Q", (_Query,), {"engineref_list": [bing_ref, torch_ref]})()
+    assert plugin.pre_search(None, search) is True
+    assert search.result_container.taken == []
+    assert len(db.statements) == reads
+    assert rc.counters.snapshot()[counters.PER_VISITOR] == 1
+    plugin.post_search(None, search)
+    assert len(db.statements) == reads
+    # A search without an onion engine is not held back.
+    per_visitor = plugin.pre_search.__globals__["per_visitor"]
+    plain = _Search(fail=False)
+    plain.search_query = type("Q", (_Query,), {"engineref_list": [bing_ref]})()
+    assert per_visitor(plain) is False
+    assert per_visitor(search) is True
+
+
 def test_a_replay_error_runs_the_engines_and_rewrites_the_row_once(monkeypatch):
     # Item C of the search-scale plan: the replay error went up to the plugin
     # storage, the engines ran and post_search stored the row on every hit.
