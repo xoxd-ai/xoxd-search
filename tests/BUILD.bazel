@@ -40,6 +40,13 @@ pytest_test(
 )
 
 pytest_test(
+    name = "engines_test",
+    size = "small",
+    src = "test_engines.py",
+    data = ["//third_party:searxng_searx"],
+)
+
+pytest_test(
     name = "settings_test",
     size = "small",
     src = "test_settings.py",
@@ -158,6 +165,7 @@ test_suite(
     tests = [
         ":brand_test",
         ":cache_test",
+        ":engines_test",
         ":image_test",
         ":latency_test",
         ":settings_test",

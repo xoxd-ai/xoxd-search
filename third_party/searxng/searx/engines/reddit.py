@@ -1,9 +1,31 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Reddit"""
+"""Reddit
 
+xoxd-search overlay (TIN-9053). Upstream removed this engine in 702f702f9b
+because reddit now requires authentication: ``www.reddit.com/search.json``
+answers 403 without it. This version uses reddit's application-only OAuth
+grant: a client id and secret from a reddit "script" app buy a bearer token,
+and the search goes to ``oauth.reddit.com``. Without both, :py:obj:`setup`
+refuses and the engine does not load. A deploy names the engine only when it
+has them.
+
+.. code:: yaml
+
+  - name: reddit
+    engine: reddit
+    shortcut: re
+    client_id: "..."
+    client_secret: "..."
+"""
+
+import base64
 import json
+import threading
+import time
 from datetime import datetime
 from urllib.parse import urlencode, urljoin, urlparse
+
+from searx.network import post as http_post
 
 # about
 about = {
@@ -11,23 +33,57 @@ about = {
     "wikidata_id": 'Q1136',
     "official_api_documentation": 'https://www.reddit.com/dev/api',
     "use_official_api": True,
-    "require_api_key": False,
+    "require_api_key": True,
     "results": 'JSON',
 }
 
 # engine dependent config
 categories = ['social media']
 page_size = 25
+client_id = ""
+client_secret = ""
+user_agent = "linux:xoxd-search:1.0"
 
 # search-url
 base_url = 'https://www.reddit.com/'
-search_url = base_url + 'search.json?{query}'
+token_url = 'https://www.reddit.com/api/v1/access_token'
+search_url = 'https://oauth.reddit.com/search?{query}'
+
+_token = {"value": "", "expires": 0.0}
+_token_lock = threading.Lock()
+
+
+def setup(engine_settings):
+    """Refuse to load without a client id and secret."""
+    if engine_settings.get("client_id") and engine_settings.get("client_secret"):
+        return True
+    logger.error("reddit: client_id and client_secret are required")  # pylint: disable=undefined-variable
+    return False
+
+
+def access_token():
+    """A bearer token from the client credentials grant, renewed a minute before it expires."""
+    with _token_lock:
+        if _token["value"] and time.time() < _token["expires"]:
+            return _token["value"]
+        basic = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
+        resp = http_post(
+            token_url,
+            data={"grant_type": "client_credentials"},
+            headers={"Authorization": f"Basic {basic}", "User-Agent": user_agent},
+        )
+        body = resp.json()
+        _token["value"] = body["access_token"]
+        _token["expires"] = time.time() + max(int(body.get("expires_in", 3600)) - 60, 60)
+        return _token["value"]
 
 
 def request(query, params):
 
-    query = urlencode({'q': query, 'limit': page_size})
+    query = urlencode({'q': query, 'limit': page_size, 'raw_json': 1})
     params['url'] = search_url.format(query=query)
+    params['headers']['Authorization'] = f"bearer {access_token()}"
+    params['headers']['User-Agent'] = user_agent
 
     return params
 

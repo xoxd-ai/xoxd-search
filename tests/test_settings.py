@@ -32,12 +32,36 @@ DEPLOYMENT_ENV = {
 }
 
 
+# The plugins block of upstream searx/settings.yml at the pin fd29de6c55, in its
+# order. Jess, December 10 2026 (TIN-9053), on which plugins to turn on: "All
+# upstream defaults". pg_cache comes last, so it answers a cache hit after the
+# other plugins' pre_search ran, and their post_search still adds answers.
+UPSTREAM_PLUGINS = {
+    "searx.plugins.calculator.SXNGPlugin": True,
+    "searx.plugins.infinite_scroll.SXNGPlugin": False,
+    "searx.plugins.hash_plugin.SXNGPlugin": True,
+    "searx.plugins.self_info.SXNGPlugin": True,
+    "searx.plugins.unit_converter.SXNGPlugin": True,
+    "searx.plugins.ahmia_filter.SXNGPlugin": True,
+    "searx.plugins.hostnames.SXNGPlugin": True,
+    "searx.plugins.time_zone.SXNGPlugin": True,
+    "searx.plugins.oa_doi_rewrite.SXNGPlugin": False,
+    "searx.plugins.tor_check.SXNGPlugin": False,
+    "searx.plugins.tracker_url_remover.SXNGPlugin": True,
+}
+
+
 def test_default_settings_register_pg_cache_and_keep_upstream_plugins():
     data = yaml.safe_load(SETTINGS.read_text())
     plugins = data["plugins"]
-    assert plugins["searx.plugins.pg_cache.SXNGPlugin"] == {"active": True}
-    for upstream in ("searx.plugins.calculator.SXNGPlugin", "searx.plugins.tracker_url_remover.SXNGPlugin"):
-        assert upstream in plugins
+    assert list(plugins) == [*UPSTREAM_PLUGINS, "searx.plugins.pg_cache.SXNGPlugin"]
+    assert {k: v["active"] for k, v in plugins.items()} == {
+        **UPSTREAM_PLUGINS,
+        "searx.plugins.pg_cache.SXNGPlugin": True,
+    }
+    for fqn in plugins:
+        module = fqn.split(".")[2]
+        assert (ROOT / f"third_party/searxng/searx/plugins/{module}.py").is_file(), fqn
     assert "autocomplete" in data["search"]
     assert data["server"]["image_proxy"] in (True, False)
 
