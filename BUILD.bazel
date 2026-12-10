@@ -1,5 +1,6 @@
 # xoxd-search root package (TIN-8889).
 exports_files([
+    "AGENTS.md",
     "MODULE.bazel",
     "requirements_test.lock",
 ])

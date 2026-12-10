@@ -421,9 +421,11 @@ def render(template_name: str, **kwargs):
 
     if 'current_language' not in kwargs:
         kwargs['current_language'] = parse_lang(sxng_request.preferences, {}, RawTextQuery('', []))
-        # A form the visitor has not set a language on sends "auto", so the
-        # engines search in the language of the query. The deploy default or
-        # the browser's header would send a Somali or Arabic query as English.
+        # A form the visitor has not set a language on sends "auto" in place of
+        # the deploy default. webadapter maps "auto" to the browser's
+        # Accept-Language tag, or to "all" with no header. Nothing here detects
+        # the query's language: a Somali query from an en-US browser runs as en-US.
+        # The settings page also shows "auto" then, and saving it stores "auto".
         if not getattr(sxng_request, 'xoxd_language_chosen', True) and 'language' not in sxng_request.preferences.cfg.lock:
             kwargs['current_language'] = 'auto'
 
