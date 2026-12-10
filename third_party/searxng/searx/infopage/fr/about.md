@@ -21,8 +21,6 @@ Aidez-nous à rendre SearXNG meilleur.
 
 ## Pourquoi l'utiliser ?
 
-- SearXNG ne vous fournira pas de résultats aussi personnalisés que
-  Google, mais il ne générera pas non plus de suivi sur vous.
 - SearXNG est un logiciel libre. Son code source est 100% ouvert et tout
   le mode est encouragé à l'améliorer.
 
@@ -62,10 +60,6 @@ informations anonymisées concernant l'utilisation des divers moteurs de
 recherche.
 
 ## Comment reprendre la main ?
-
-SearXNG apprécie votre préoccupation concernant les traces de recherche.
-N'hésitez pas à utiliser le [dépôt de sources] et à maintenir votre
-propre instance de recherche.
 
 Ajouter votre instance à la [liste d'instances
 publiques]({{get_setting('brand.public_instances')}}) afin d'aider

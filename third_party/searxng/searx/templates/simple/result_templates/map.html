@@ -4,7 +4,7 @@
 {{ result_header(result, favicons, image_proxify) -}}
 {{- result_sub_header(result) -}}
 
-{%- if result.content %}<p class="content">{{ result.content|safe }}</p>{% endif -%}
+{%- if result.content %}<p class="content" dir="auto">{{ result.content|safe }}</p>{% endif -%}
 
 <table>
     {%- if result.address -%}

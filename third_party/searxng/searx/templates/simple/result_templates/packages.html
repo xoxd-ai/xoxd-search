@@ -1,7 +1,7 @@
 {%- from 'simple/macros.html' import result_header, result_sub_header, result_sub_footer, result_footer with context -%}
 {{ result_header(result, favicons, image_proxify) -}}
 
-{%- if result.content -%}<p class="content">{{- result.content|safe -}}</p>{%- endif -%}
+{%- if result.content -%}<p class="content" dir="auto">{{- result.content|safe -}}</p>{%- endif -%}
 <div class="attributes">{{- '' -}}
   <div class="result_package_name">{{- '' -}}
     <span>{{ _('Name') }}:</span>{{- '' -}}

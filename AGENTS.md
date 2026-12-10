@@ -155,10 +155,20 @@ both out until Jess writes the final words.
   The five non-English lines are model drafts, marked by a Jinja comment. The
   upstream promises of no stored search data and no third-party sharing are
   removed in every shipped locale. `//tests:brand_test` holds them out.
-- The English About page is headed "About Great Falls Metasearch". It drops
-  the upstream lines that the site "doesn't generate a profile about you" and
-  on logs: the build keeps each search and its results in a cache and counts
-  hashed addresses.
+- The English About page is headed "About Great Falls Metasearch". Every
+  shipped locale drops the upstream lines that the site "doesn't generate a
+  profile about you" and on logs: the build keeps each search and its results
+  in a cache and counts hashed addresses.
+- The busy sign sets `aria-busy="true"` on the form. The busy line under the
+  box is empty and is not a live region.
+- A search form sends `language=auto` unless the visitor chose a language: a
+  saved setting, a settings link or a `language` field on the request. The
+  deploy's `default_lang` and the browser's header then no longer pick the
+  search language. A locked `language` setting still wins. A URL search with
+  no `language` field still uses the preference.
+- Each result title and snippet carries `dir="auto"`. `code.html` does not.
+- No template carries the `challenge-platform` script seen on the live page.
+  It probably comes from the Cloudflare edge. Not verified.
 
 ## Typeahead embedder
 

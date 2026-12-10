@@ -20,8 +20,6 @@ Migliorate SearXNG.
 
 ## Perché usarlo?
 
-- SearXNG non offre risultati personalizzati come Google, ma non genera un
-  profilo dell'utente.
 - SearXNG è un software libero, il codice è aperto al 100% e tutti sono invitati
   a migliorarlo.
 
@@ -61,9 +59,6 @@ Il {{link('statistiche', 'stats')}} contiene alcune utili statistiche anonime di
 utilizzo dei motori utilizzati.
 
 ## Come posso renderlo mio?
-
-SearXNG apprezza la vostra preoccupazione per i log, quindi prendete il codice
-dal file [sorgenti di SearXNG] ed eseguitelo voi stessi!
 
 Aggiungete la vostra istanza a questo [elenco di istanze
 pubbliche]({{get_setting('brand.public_instances')}}) per aiutare altre persone

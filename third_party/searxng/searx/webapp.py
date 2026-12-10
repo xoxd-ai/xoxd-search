@@ -421,6 +421,11 @@ def render(template_name: str, **kwargs):
 
     if 'current_language' not in kwargs:
         kwargs['current_language'] = parse_lang(sxng_request.preferences, {}, RawTextQuery('', []))
+        # A form the visitor has not set a language on sends "auto", so the
+        # engines search in the language of the query. The deploy default or
+        # the browser's header would send a Somali or Arabic query as English.
+        if not getattr(sxng_request, 'xoxd_language_chosen', True) and 'language' not in sxng_request.preferences.cfg.lock:
+            kwargs['current_language'] = 'auto'
 
     # values from settings
     kwargs['search_formats'] = [x for x in settings['search']['formats'] if x != 'html']
@@ -481,6 +486,16 @@ def pre_request():
     if 'webkit' in user_agent and 'android' in user_agent:
         preferences.key_value_settings['method'].value = 'GET'
     sxng_request.preferences = preferences  # pylint: disable=assigning-non-slot
+
+    # The visitor chose a search language only by a saved setting, a settings
+    # link or a language field on this request. render() sends "auto" otherwise.
+    sxng_request.xoxd_language_chosen = (  # pylint: disable=assigning-non-slot
+        'language' in sxng_request.cookies
+        or 'language' in sxng_request.form
+        or 'language' in sxng_request.args
+        or 'preferences' in sxng_request.form
+        or 'preferences' in sxng_request.args
+    )
 
     try:
         preferences.parse_dict(sxng_request.cookies)

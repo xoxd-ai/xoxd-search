@@ -116,7 +116,7 @@ def test_draft_lines_reach_no_visitor():
             assert STRINGS[name] not in path.read_text(), (path.parent.name, name)
     # The busy line element stays, empty: the busy sign is the spinner alone.
     for name in ("simple_search.html", "search.html"):
-        assert '<p id="xoxd-busy-line" class="xoxd-busy-line" role="status" data-text=""></p>' in (TEMPLATES / name).read_text(), name
+        assert '<p id="xoxd-busy-line" class="xoxd-busy-line" data-text=""></p>' in (TEMPLATES / name).read_text(), name
 
 
 def test_placeholder_lines_make_no_retention_or_sharing_claim():
@@ -184,3 +184,29 @@ def test_it_and_fa_ir_link_sentences_are_whole():
     assert "ricerca.  {{link(" not in it
     fa = (INFOPAGE / "fa_IR/about.md").read_text()
     assert "{{link('موتور جستجوها', 'preferences')}} را جمع می کند.\n" in fa
+
+
+# The upstream lines on profiles and on logs, by locale. PR 8 took them out of
+# the English page. The build caches each search and counts hashed addresses,
+# so no shipped locale keeps them.
+PROFILE_AND_LOGS = {
+    "de": ("kein Profil", "Profil über Sie"),
+    "fr": ("de suivi sur vous", "traces de recherche"),
+    "id": ("profil tentang Anda", "pencatatan (*log*)"),
+    "it": ("profilo dell'utente", "preoccupazione per i log"),
+    "fa_IR": ("ردیابی نمیکند", "در مورد گزارش‌ها"),
+}
+
+
+def test_no_about_page_keeps_the_profile_or_logs_line():
+    assert sorted(PROFILE_AND_LOGS) == sorted(set(PROMISES) - {"en"})
+    for locale, phrases in PROFILE_AND_LOGS.items():
+        text = (INFOPAGE / locale / "about.md").read_text()
+        low = " ".join(text.split())
+        for phrase in phrases:
+            assert phrase not in low, (locale, phrase)
+        # Every link label the page uses still has its target.
+        found = re.findall(r"\]\s*\[([^\]]+)\]", text) + re.findall(r"(?<![\]\w])\[([^\]]+)\](?![:(\[])", text)
+        labels = {" ".join(label.split()) for label in found}
+        targets = set(re.findall(r"^\[([^\]]+)\]:", text, flags=re.M))
+        assert labels <= targets, (locale, sorted(labels - targets))

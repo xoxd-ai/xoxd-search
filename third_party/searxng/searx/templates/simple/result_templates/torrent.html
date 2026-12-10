@@ -18,6 +18,6 @@
     {%- if result.filesize %}{{ icon_big('save') }} <span class="badge">{{ result.filesize }} {{ _('Filesize') }}</span>{%- endif -%}
     {%- if result.files %}{{ icon_big('file') }} <span class="badge">{{ result.files }} {{ _('Number of Files') }}</span>{%- endif -%}
 </p>
-{%- if result.content %}<p class="content">{{ result.content|safe }}</p>{%- endif -%}
+{%- if result.content %}<p class="content" dir="auto">{{ result.content|safe }}</p>{%- endif -%}
 {{- result_sub_footer(result) -}}
 {{- result_footer(result) -}}

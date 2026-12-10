@@ -1,8 +1,9 @@
 // search.xoxd.ai busy sign: from submit until the result page arrives, the
-// search button shows a spinner and a line under the box says the engines are
-// being asked. It changes nothing about the search: the form submits as it
-// would without this script, one page comes back, and the page still waits for
-// its last engine. Without scripts the form is a plain submit with no sign.
+// search button shows a spinner and the form carries aria-busy="true". The line
+// under the box stays empty until its wording is set (brand.py BUSY_LINE). It
+// changes nothing about the search: the form submits as it would without this
+// script, one page comes back, and the page still waits for its last engine.
+// Without scripts the form is a plain submit with no sign.
 (() => {
   "use strict";
   // The result page waits at most 8 seconds for its engines. Past this the
@@ -17,6 +18,7 @@
   const clear = () => {
     window.clearTimeout(timer);
     form.classList.remove("xoxd-busy");
+    form.removeAttribute("aria-busy");
     if (line) line.textContent = "";
   };
 
@@ -24,7 +26,9 @@
     // An empty query returns to the landing page at once: no sign.
     if (!input.value.trim()) return;
     form.classList.add("xoxd-busy");
-    // Filling the status line is what a screen reader announces.
+    // aria-busy tells a screen reader the form is loading, with no new words.
+    form.setAttribute("aria-busy", "true");
+    // The line shows its data-text, which is empty until the wording is set.
     if (line) line.textContent = line.dataset.text || "";
     window.clearTimeout(timer);
     timer = window.setTimeout(clear, SAFETY_MS);
