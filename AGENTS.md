@@ -90,6 +90,8 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_EMBED_VECTOR_TTL` | Seconds Valkey keeps a query vector, default 900. 0: off |
 | `XOXD_COUNTER_INTERVAL` | Seconds between cache counter lines in the log, default 300. 0: no line |
 | `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
+| `XOXD_FIREFOX_ADDON_URL` | The add-on's addons.mozilla.org page. Set, `/default-search` shows "Add to Firefox". Empty by default. A value off `https://addons.mozilla.org/` shows nothing |
+| `XOXD_CHROME_EXTENSION_URL` | The extension's chromewebstore.google.com page, for "Add to Chrome". The same rules |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
 `GRANIAN_BACKPRESSURE=16` (`image/BUILD.bazel`, `//tests:image_test`). A
@@ -284,6 +286,29 @@ row", "Follow the device" and the four extras.
 - Each result title and snippet carries `dir="auto"`. `code.html` does not.
 - No template carries the `challenge-platform` script seen on the live page.
   It probably comes from the Cloudflare edge. Not verified.
+
+## Default search engine
+
+Jess, December 10 2026, TIN-9053: step by step guides or one click installs
+to make this the browser's search engine.
+
+- No page can set a browser's default engine. `opensearch.xml` advertises
+  the engine: ShortName "Great Falls" (16 characters at most, and the
+  `<link rel="search">` title must match it), LongName "Great Falls
+  Metasearch", a GET search address whatever the form method, the
+  `/autocompleter` suggestions address and absolute icons from
+  `theme/icons`. `xoxd_search/default_engine.py` holds the values.
+- `/default-search` is the fork's own route and `default_search.html`, linked
+  under the home page box and from About. Every guide is in the markup.
+  `theme/xoxd-default-search.js` reads the user agent and shows that
+  browser's guide first. It makes no request and stores nothing. The words
+  are English only, in `default_engine.WORDS`, and `NEEDS_TRANSLATION` names
+  the locales the translation pass owes.
+- `extensions/` holds the Firefox and Chrome packages: a manifest and icons
+  each, `chrome_settings_overrides.search_provider` with `is_default`.
+  `extensions/README.md` has the store text and the steps only Jess can do.
+  The buttons show when the two variables above are set.
+- `//tests:default_engine_test` and `//tests:extensions_test` hold this.
 
 ## Typeahead embedder
 

@@ -1,0 +1,12 @@
+# The two search extensions (TIN-9053): a manifest and icons each, nothing
+# else. README.md holds the store text and the packaging commands.
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "files",
+    srcs = glob([
+        "firefox/**",
+        "chrome/**",
+    ]) + ["README.md"],
+)

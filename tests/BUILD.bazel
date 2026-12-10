@@ -165,12 +165,44 @@ pytest_test(
     ],
 )
 
+pytest_test(
+    name = "default_engine_test",
+    size = "small",
+    src = "test_default_engine.py",
+    data = [
+        "//image:BUILD.bazel",
+        "//theme:searxng-xoxd.css",
+        "//theme:search_icons",
+        "//theme:stage_files",
+        "//theme:xoxd-default-search.js",
+        "//third_party:searxng.vendor.json",
+        "//third_party:searxng_searx",
+    ],
+    deps = [
+        "//xoxd_search",
+        # The templates render through the real Jinja2, as SearXNG does.
+        requirement("jinja2"),
+    ],
+)
+
+pytest_test(
+    name = "extensions_test",
+    size = "small",
+    src = "test_extensions.py",
+    data = [
+        "//extensions:files",
+        "//theme:search_icons",
+    ],
+)
+
 test_suite(
     name = "all",
     tests = [
         ":brand_test",
         ":cache_test",
+        ":default_engine_test",
         ":embed_client_test",
+        ":extensions_test",
         ":image_test",
         ":latency_test",
         ":settings_test",

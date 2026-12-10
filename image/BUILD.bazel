@@ -6,8 +6,8 @@
 #   layer 2  the vendored SearXNG tree with the overlay (third_party/searxng/searx)
 #            and searx/version_frozen.py, which the whiteout removed from the base
 #   layer 3  xoxd_search (cache, embedding client, suggest, migrations)
-#   layer 4  the xoxd theme: stylesheets, typeahead, busy, save-link and stage
-#            scripts, fonts and the home page photo
+#   layer 4  the xoxd theme: stylesheets, typeahead, busy, save-link, stage and
+#            guide scripts, fonts, the home page photo and the search icons
 #
 # The digest is //image:image.digest. Push is //image:push and needs a
 # registry write credential.
@@ -85,6 +85,7 @@ pkg_files(
     name = "theme_static",
     srcs = [
         "//theme:xoxd-busy.js",
+        "//theme:xoxd-default-search.js",
         "//theme:xoxd-savelink.js",
         "//theme:xoxd-stage.css",
         "//theme:xoxd-stage.js",
@@ -107,6 +108,12 @@ pkg_files(
 )
 
 pkg_files(
+    name = "theme_search_icons",
+    srcs = ["//theme:search_icons"],
+    prefix = APP + "/searx/static/themes/simple/xoxd/icons",
+)
+
+pkg_files(
     name = "theme_fonts",
     srcs = ["//third_party:xoxd_theme_fonts"],
     prefix = APP + "/searx/static/themes/simple/xoxd/fonts",
@@ -116,6 +123,7 @@ pkg_tar(
     name = "theme_layer",
     srcs = [
         ":theme_fonts",
+        ":theme_search_icons",
         ":theme_stage_fonts",
         ":theme_stage_img",
         ":theme_static",
