@@ -1,0 +1,12 @@
+noto-serif-display-latin-400-italic.woff2
+noto-serif-display-latin-ext-400-italic.woff2
+
+Noto Serif Display Italic 400, latin and latin-ext, from
+@fontsource/noto-serif-display 5.3.0, under the SIL Open Font License 1.1
+(OFL-NotoSerifDisplay.txt beside this file). Copied byte for byte from the
+xoxd.ai sign-in theme, xoxd-ai/xoxd.ai 05800d19feb562652fc65e791a8c1898fe722084,
+keycloak/themes/xoxd/login/resources/fonts/.
+
+The stage's mono face is FiraCode Nerd Font Mono, which this repository
+already ships from third_party/xoxd_theme/fonts (with its OFL.txt). Its two
+files are the same bytes as the sign-in theme's.

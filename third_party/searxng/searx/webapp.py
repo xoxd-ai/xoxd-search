@@ -114,6 +114,7 @@ from searx.locales import (
 from searx.autocomplete import search_autocomplete, backends as autocomplete_backends
 from xoxd_search import runtime as xoxd_runtime
 from xoxd_search.brand import PAGE_STRINGS as XOXD_PAGE_STRINGS, engines_notice as xoxd_engines_notice
+from xoxd_search.stage import context as xoxd_stage_context
 from xoxd_search.suggest import opensearch_reply as xoxd_opensearch_reply
 from searx import favicons
 
@@ -440,6 +441,14 @@ def render(template_name: str, **kwargs):
     kwargs['get_setting'] = get_setting
     # The brand lines a template may render (xoxd_search/brand.py PAGE_STRINGS).
     kwargs['xoxd_brand'] = XOXD_PAGE_STRINGS
+    # The home page stage (xoxd_search/stage.py, TIN-9053): its words in the
+    # interface locale and the interface locales its translate control offers.
+    if kwargs['endpoint'] == 'index':
+        kwargs['xoxd_stage'] = xoxd_stage_context(
+            locale,
+            sxng_request.preferences.key_value_settings['locale'].choices,
+            'locale' in sxng_request.preferences.cfg.lock,
+        )
     kwargs['get_pretty_url'] = get_pretty_url
 
     # values from settings: donation_url

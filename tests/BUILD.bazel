@@ -134,6 +134,22 @@ pytest_test(
     deps = ["//xoxd_search"],
 )
 
+pytest_test(
+    name = "stage_test",
+    size = "small",
+    src = "test_stage.py",
+    data = [
+        "//theme:searxng-xoxd.css",
+        "//theme:stage_files",
+        "//third_party:searxng.vendor.json",
+        "//third_party:searxng_searx",
+    ],
+    deps = [
+        "//tools:build_theme_lib",
+        "//xoxd_search",
+    ],
+)
+
 test_suite(
     name = "all",
     tests = [
@@ -143,6 +159,7 @@ test_suite(
         ":latency_test",
         ":settings_test",
         ":smoke_test",
+        ":stage_test",
         ":suggest_test",
         ":theme_test",
         ":ux_test",

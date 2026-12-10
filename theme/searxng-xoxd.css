@@ -392,6 +392,33 @@ form.xoxd-busy #send_search::after {
 	font-size: 1.5rem;
 }
 
+/* The footer row on every page: xoxd.ai, the Great Falls Tool Bus and About
+ * (TIN-9053). It replaces upstream's "Powered by SearXNG" row, which is on
+ * the About page now. */
+.xoxd-footer-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.25rem 1.5rem;
+	margin: 0;
+	padding: 0 1rem;
+	list-style: none;
+	font-size: 0.9em;
+}
+
+.xoxd-footer-row a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2rem;
+	color: var(--color-url-font);
+}
+
+.xoxd-searxng-credit {
+	margin: 2rem 0 0;
+	font-size: 0.85rem;
+	color: var(--color-result-url-font);
+}
+
 .xoxd-footer-note {
 	margin: 0.5rem 0 0;
 	font-size: 0.8rem;
@@ -448,6 +475,10 @@ form.xoxd-busy #send_search::after {
 	:root[data-theme='xoxd'] .category-pill {
 		min-height: 44px;
 		padding: 0.5rem 0.9rem;
+	}
+
+	.xoxd-footer-row a {
+		min-height: 44px;
 	}
 }
 

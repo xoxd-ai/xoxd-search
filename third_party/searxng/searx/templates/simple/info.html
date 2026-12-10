@@ -13,4 +13,27 @@
 <div class="info-page {{pagename}}">
   {{- active_page.html | safe -}}
 </div>
+{#- The SearXNG credit and the source offer, moved here from the footer of
+    every page (TIN-9053, "Footer row"). SearXNG is AGPL-3.0-or-later: the
+    Source code link is this deploy's own source, searx.version.GIT_URL. -#}
+{% if active_pagename == 'about' %}
+<p class="xoxd-searxng-credit">
+  {{ _('Powered by') }} <a href="https://github.com/searxng/searxng">SearXNG</a> {{ searxng_version }}<br>
+  <a href="{{ searxng_git_url }}">{{ _('Source code') }}</a>
+  | <a href="{{ get_setting('brand.issue_url') }}">{{ _('Issue tracker') }}</a>
+  {% if enable_metrics %}| <a href="{{ url_for('stats') }}">{{ _('Engine stats') }}</a>{% endif %}
+  {% if get_setting('brand.public_instances') %}
+  | <a href="{{ get_setting('brand.public_instances') }}">{{ _('Public instances') }}</a>
+  {% endif %}
+  {% if get_setting('general.privacypolicy_url') %}
+  | <a href="{{ get_setting('general.privacypolicy_url') }}">{{ _('Privacy policy') }}</a>
+  {% endif %}
+  {% if get_setting('general.contact_url') %}
+  | <a href="{{ get_setting('general.contact_url') }}">{{ _('Contact instance maintainer') }}</a>
+  {% endif %}
+  {% for title, link in get_setting('brand.custom.links').items() %}
+  | <a href="{{ link }}">{{ _(title) }}</a>
+  {% endfor %}
+</p>
+{% endif %}
 {% endblock %}

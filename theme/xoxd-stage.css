@@ -1,0 +1,482 @@
+/* search.xoxd.ai home page: the sign-in look (TIN-9053).
+ *
+ * Adapted from the sign-in theme, xoxd-ai/xoxd.ai 05800d19
+ * keycloak/themes/xoxd/login/resources/css/xoxd.css: one full-bleed photo
+ * under a deep mist, words carried by a soft halo with no box behind them,
+ * the phonetic line, the translate control and the heron. head_extra.html
+ * links this file on the home page only, and every rule is scoped to
+ * body.index_endpoint, so the results and every other page keep the plain
+ * ground.
+ *
+ * The sign-in is dark only. Here the mode follows the device, as the rest of
+ * the search pages do (theme-auto, or the visitor's theme-light or
+ * theme-dark). Every colour is an xoxd_theme token: the dark mist is the
+ * sign-in's, surface-950 and primary-950, and the light mist is the same
+ * gradient made of surface-50 and primary-100. A mask only reads alpha, so
+ * its stops are black and transparent. */
+
+/* Noto Serif Display Italic 400, the script face of the phonetic line and the
+ * name. The unicode ranges are the ones @fontsource/noto-serif-display 5.3.0
+ * declares for these two files: the IPA and its marks are in latin-ext.
+ * SIL OFL 1.1, fonts/OFL-NotoSerifDisplay.txt. */
+@font-face {
+	font-family: 'Noto Serif Display';
+	font-style: italic;
+	font-weight: 400;
+	font-display: swap;
+	src: url('fonts/noto-serif-display-latin-400-italic.woff2') format('woff2');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+		U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Noto Serif Display';
+	font-style: italic;
+	font-weight: 400;
+	font-display: swap;
+	src: url('fonts/noto-serif-display-latin-ext-400-italic.woff2') format('woff2');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0300-0301, U+0303-0304, U+0308-0309, U+0323,
+		U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* --- the stage's colours, by mode ------------------------------------------ */
+:root[data-theme='xoxd'] {
+	--xoxd-stage-ground: var(--color-surface-50);
+	--xoxd-stage-wine: var(--color-primary-100);
+	--xoxd-stage-ink: var(--color-surface-950);
+	--xoxd-stage-ink-2: var(--color-surface-800);
+	--xoxd-stage-accent: var(--color-primary-700);
+	--xoxd-script: 'Noto Serif Display', 'Noto Serif', 'Charis SIL', Georgia, serif;
+	--xoxd-gutter: clamp(1rem, 5vw, 2.5rem);
+}
+:root[data-theme='xoxd'].theme-dark {
+	--xoxd-stage-ground: var(--color-surface-950);
+	--xoxd-stage-wine: var(--color-primary-950);
+	--xoxd-stage-ink: var(--color-surface-50);
+	--xoxd-stage-ink-2: var(--color-surface-200);
+	--xoxd-stage-accent: var(--color-primary-300);
+}
+@media (prefers-color-scheme: dark) {
+	:root[data-theme='xoxd'].theme-auto {
+		--xoxd-stage-ground: var(--color-surface-950);
+		--xoxd-stage-wine: var(--color-primary-950);
+		--xoxd-stage-ink: var(--color-surface-50);
+		--xoxd-stage-ink-2: var(--color-surface-200);
+		--xoxd-stage-accent: var(--color-primary-300);
+	}
+}
+:root[data-theme='xoxd'] body.index_endpoint {
+	/* The sign-in's halo: words stay readable on the photo without a box. */
+	--xoxd-halo:
+		0 0 1.1em color-mix(in oklch, var(--xoxd-stage-ground) 55%, transparent),
+		0 0 2.6em color-mix(in oklch, var(--xoxd-stage-ground) 45%, transparent);
+	min-height: 100vh;
+	min-height: 100dvh;
+	height: auto;
+	overflow-x: hidden;
+	color: var(--xoxd-stage-ink);
+}
+
+/* --- the stage: ground, photo, mist and the heron's lane ------------------- */
+.index_endpoint .xoxd-stage {
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	overflow: hidden;
+	background: var(--xoxd-stage-ground);
+	pointer-events: none;
+}
+/* The photo dissolves into the ground toward the foot, where the footer row
+ * meets it: the sign-in's fade mask. */
+.index_endpoint .xoxd-stage__photo {
+	position: absolute;
+	inset: 0;
+	background: url('img/great-falls-lewiston-1930s-1280.webp') center 40% / cover no-repeat;
+	filter: saturate(0.7) brightness(0.92) contrast(1.04);
+	-webkit-mask-image: linear-gradient(180deg, black 0%, black 48%, color-mix(in srgb, black 55%, transparent) 74%, transparent 100%);
+	mask-image: linear-gradient(180deg, black 0%, black 48%, color-mix(in srgb, black 55%, transparent) 74%, transparent 100%);
+}
+/* The mist. The photo is clearest at the top and sinks into the ground as the
+ * page goes down, through a burgundy middle, with a soft pool under the name
+ * and the box. Every stop is a slow one, so there is no edge to see. */
+.index_endpoint .xoxd-stage__mist {
+	position: absolute;
+	inset: 0;
+	background:
+		radial-gradient(
+			ellipse min(46rem, 95vw) 44vh at 50% 38%,
+			color-mix(in oklch, var(--xoxd-stage-ground) 66%, transparent) 0%,
+			color-mix(in oklch, var(--xoxd-stage-ground) 50%, transparent) 38%,
+			color-mix(in oklch, var(--xoxd-stage-ground) 20%, transparent) 72%,
+			transparent 100%
+		),
+		linear-gradient(
+			180deg,
+			color-mix(in oklch, var(--xoxd-stage-ground) 40%, transparent) 0%,
+			color-mix(in oklch, var(--xoxd-stage-ground) 26%, transparent) 12%,
+			color-mix(in oklch, var(--xoxd-stage-wine) 50%, transparent) 34%,
+			color-mix(in oklch, var(--xoxd-stage-ground) 68%, transparent) 58%,
+			color-mix(in oklch, var(--xoxd-stage-ground) 80%, transparent) 82%,
+			color-mix(in oklch, var(--xoxd-stage-ground) 88%, transparent) 100%
+		);
+}
+
+/* --- the page over the stage ------------------------------------------------- */
+:root[data-theme='xoxd'] body.index_endpoint #main_index {
+	box-sizing: border-box;
+	width: 100%;
+	margin-top: clamp(4.5rem, 18vh, 12rem);
+	padding-inline: var(--xoxd-gutter);
+}
+:root[data-theme='xoxd'] body.index_endpoint .index .title {
+	margin: 0 auto 1.75rem;
+}
+/* The name in the script face, as the sign-in sets its title. */
+:root[data-theme='xoxd'] body.index_endpoint .index .title h1 {
+	font-family: var(--xoxd-script);
+	font-style: italic;
+	font-weight: 400;
+	font-size: clamp(2.25rem, 1.5rem + 3.4vw, 4rem);
+	line-height: 1.05;
+	letter-spacing: 0;
+	font-synthesis: none;
+	color: var(--xoxd-stage-ink);
+	text-shadow: var(--xoxd-halo);
+}
+/* "courtesy of xoxd.ai" in the site's mono, small and spaced, as the sign-in
+ * sets the realm's name. Arabic joins its letters: no tracking there. */
+:root[data-theme='xoxd'] body.index_endpoint .index .xoxd-credit {
+	margin: 0.6rem 0 0;
+	font-family: var(--typo-heading--font-family);
+	font-weight: 700;
+	font-size: 0.8125rem;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: var(--xoxd-stage-accent);
+	text-shadow: var(--xoxd-halo);
+}
+:root[data-theme='xoxd'] body.index_endpoint .category-pill {
+	background: color-mix(in oklch, var(--xoxd-stage-ground) 62%, transparent);
+	-webkit-backdrop-filter: blur(14px) saturate(120%);
+	backdrop-filter: blur(14px) saturate(120%);
+	border-color: color-mix(in oklch, var(--xoxd-stage-ink) 26%, transparent);
+	color: var(--xoxd-stage-ink);
+}
+:root[data-theme='xoxd'] body.index_endpoint .category-pill:hover {
+	border-color: var(--xoxd-stage-accent);
+	color: var(--xoxd-stage-ink);
+}
+:root[data-theme='xoxd'] body.index_endpoint #links_on_top a {
+	color: var(--xoxd-stage-ink);
+	filter: drop-shadow(0 0 0.5rem color-mix(in oklch, var(--xoxd-stage-ground) 90%, transparent));
+}
+:root[data-theme='xoxd'] body.index_endpoint footer {
+	background: transparent;
+	border-top-color: transparent;
+	color: var(--xoxd-stage-ink-2);
+	text-shadow: var(--xoxd-halo);
+}
+:root[data-theme='xoxd'] body.index_endpoint footer a {
+	color: var(--xoxd-stage-ink);
+}
+
+/* The photo credit: plain words with a halo, no box. */
+.index_endpoint .xoxd-photo-credit {
+	max-width: 44rem;
+	margin: 2.5rem auto 0;
+	padding-inline: var(--xoxd-gutter);
+	text-align: center;
+	font-size: 0.6875rem;
+	line-height: 1.4;
+	color: var(--xoxd-stage-ink-2);
+	text-shadow: var(--xoxd-halo);
+}
+
+/* --- the phonetic line (PhoneticLine.svelte, xoxd.ai#175) --------------------
+ * How a speaker of each language says "xoxd.ai", in the script face. All six
+ * lines share one cell, so nothing moves when the language turns. The line is
+ * also the pause button for every moving thing on the page (WCAG 2.2.2). */
+.index_endpoint .xoxd-phonetic {
+	margin: 0.5rem 0 0;
+	color: var(--xoxd-stage-ink-2);
+	text-shadow: var(--xoxd-halo);
+}
+.index_endpoint .xoxd-phonetic:empty {
+	display: none;
+}
+.index_endpoint .xoxd-phonetic__button {
+	position: relative;
+	display: inline-flex;
+	align-items: baseline;
+	max-inline-size: 100%;
+	min-height: 2.75rem;
+	padding: 0 0.25rem;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.index_endpoint .xoxd-phonetic__stack {
+	display: inline-grid;
+	max-inline-size: 100%;
+	align-self: center;
+}
+.index_endpoint .xoxd-phonetic__line {
+	grid-area: 1 / 1;
+	display: block;
+	font-size: clamp(0.875rem, 0.6rem + 1.2vw, 1.375rem);
+	line-height: 1.35;
+	white-space: nowrap;
+	visibility: hidden;
+}
+.index_endpoint .xoxd-phonetic__line[data-active] {
+	visibility: visible;
+}
+.index_endpoint .xoxd-phonetic__ipa {
+	font-family: var(--xoxd-script);
+	font-style: italic;
+	font-weight: 400;
+	letter-spacing: 0.01em;
+	font-synthesis: none;
+}
+.index_endpoint .xoxd-phonetic__glyph {
+	display: inline-block;
+}
+.index_endpoint .xoxd-phonetic__tag {
+	font-family: var(--typo-heading--font-family);
+	margin-inline-start: 0.5rem;
+	font-size: 0.6875rem;
+	line-height: 1;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--xoxd-stage-ink-2);
+}
+.index_endpoint .xoxd-phonetic__hint {
+	position: absolute;
+	inset-inline-start: calc(100% + 0.25rem);
+	top: 50%;
+	transform: translateY(-50%);
+	font-size: 0.625rem;
+	line-height: 1;
+	opacity: 0;
+}
+.index_endpoint .xoxd-phonetic__button:is(:hover, :focus-visible) .xoxd-phonetic__hint {
+	opacity: 0.8;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html:not([data-xoxd-paused]) .index_endpoint .xoxd-phonetic[data-cycling] .xoxd-phonetic__line[data-active] {
+		animation: xoxd-phonetic-fade 600ms ease-in 6700ms forwards;
+	}
+	.index_endpoint .xoxd-phonetic[data-cycling] .xoxd-phonetic__line[data-active][data-inked] .xoxd-phonetic__glyph {
+		animation: xoxd-phonetic-ink 520ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i) * 55ms) both;
+	}
+	[data-xoxd-paused] .index_endpoint .xoxd-heron,
+	[data-xoxd-paused] .index_endpoint .xoxd-heron__bird {
+		animation-play-state: paused;
+	}
+}
+@keyframes xoxd-phonetic-ink {
+	from {
+		opacity: 0;
+		transform: translateY(0.2em) rotate(-5deg);
+		filter: blur(3px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+		filter: none;
+	}
+}
+@keyframes xoxd-phonetic-fade {
+	to {
+		opacity: 0;
+	}
+}
+
+/* --- the translate control (TranslateControl.svelte, xoxd.ai#182) -----------
+ * It sits at the start of the top row, across from About and Preferences. */
+.index_endpoint .xoxd-translate {
+	position: absolute;
+	top: 0.25rem;
+	inset-inline-start: 0.25rem;
+	z-index: 3;
+	display: inline-flex;
+}
+.index_endpoint .xoxd-icon {
+	width: 1.25rem;
+	height: 1.25rem;
+	flex: none;
+}
+.index_endpoint .xoxd-translate__trigger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	min-width: 2.75rem;
+	min-height: 2.75rem;
+	padding: 0 0.75rem;
+	border: 0;
+	background: none;
+	color: var(--xoxd-stage-ink);
+	font: inherit;
+	cursor: pointer;
+	filter: drop-shadow(0 0 0.5rem color-mix(in oklch, var(--xoxd-stage-ground) 90%, transparent));
+}
+.index_endpoint .xoxd-translate__trigger .xoxd-icon {
+	color: var(--xoxd-stage-accent);
+}
+/* All the labels share one cell: the widest sets the width, so the row never
+ * moves while the cycle runs. The label shows from 1024 pixels. */
+.index_endpoint .xoxd-translate__labels {
+	display: none;
+	grid-template-areas: 'label';
+	text-align: start;
+	text-shadow: var(--xoxd-halo);
+}
+.index_endpoint .xoxd-translate__label {
+	grid-area: label;
+	opacity: 0;
+	visibility: hidden;
+	transform: translateY(0.3em);
+	transition:
+		opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+		transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+		visibility 0s linear 420ms;
+}
+.index_endpoint .xoxd-translate__label[data-shown='true'] {
+	opacity: 1;
+	visibility: inherit;
+	transform: none;
+	transition-delay: 0s;
+}
+.index_endpoint .xoxd-translate__head,
+.index_endpoint .xoxd-translate__tail {
+	display: block;
+	white-space: nowrap;
+}
+.index_endpoint .xoxd-translate__head {
+	font-size: 0.6875rem;
+	line-height: 1.1;
+}
+.index_endpoint .xoxd-translate__tail {
+	font-size: 0.75rem;
+	line-height: 1.25;
+}
+@media (min-width: 64rem) {
+	.index_endpoint .xoxd-translate__labels {
+		display: grid;
+	}
+}
+.index_endpoint .xoxd-translate__list {
+	position: absolute;
+	top: calc(100% + 0.25rem);
+	inset-inline-start: 0.25rem;
+	z-index: 4;
+	min-width: 13rem;
+	max-width: calc(100vw - 2rem);
+	max-height: calc(100vh - 5rem);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	list-style: none;
+	margin: 0;
+	padding: 0.25rem 0;
+	background: color-mix(in oklch, var(--xoxd-stage-ground) 88%, transparent);
+	-webkit-backdrop-filter: blur(18px) saturate(130%);
+	backdrop-filter: blur(18px) saturate(130%);
+	border: 1px solid color-mix(in oklch, var(--xoxd-stage-ink) 16%, transparent);
+}
+.index_endpoint .xoxd-translate__list[hidden] {
+	display: none;
+}
+.index_endpoint .xoxd-translate__list:focus {
+	outline: none;
+}
+.index_endpoint .xoxd-translate__option {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	min-height: 2.75rem;
+	padding: 0 1rem;
+	font-size: 0.875rem;
+	color: var(--xoxd-stage-ink);
+	cursor: pointer;
+	text-align: start;
+}
+.index_endpoint .xoxd-translate__option[aria-selected='true'] {
+	background: color-mix(in oklch, var(--xoxd-stage-ink) 12%, transparent);
+}
+.index_endpoint .xoxd-translate__list:focus-visible .xoxd-translate__option[aria-selected='true'] {
+	outline: 2px solid var(--xoxd-stage-accent);
+	outline-offset: -2px;
+}
+.index_endpoint .xoxd-translate__option[data-current] {
+	color: var(--xoxd-stage-accent);
+	font-weight: 600;
+}
+
+/* --- the heron (HeronFlight.svelte) ------------------------------------------
+ * It crosses the sky under everything but the mist. */
+.index_endpoint .xoxd-heron-lane {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+}
+.index_endpoint .xoxd-heron {
+	position: absolute;
+	left: 0;
+	top: clamp(3.25rem, 9vh, 6rem);
+	width: clamp(5.5rem, 10vw, 9.5rem);
+	color: color-mix(in oklch, var(--xoxd-stage-ink) 50%, transparent);
+	animation: xoxd-heron-cross var(--xoxd-heron-seconds, 13s) linear both;
+}
+.index_endpoint .xoxd-heron__bird {
+	display: block;
+	width: 100%;
+	height: auto;
+	overflow: visible;
+	animation: xoxd-heron-bob 1.15s ease-in-out infinite;
+}
+@keyframes xoxd-heron-cross {
+	from {
+		transform: translate(-110%, 0.75rem);
+	}
+	to {
+		transform: translate(calc(100vw + 10%), -0.5rem);
+	}
+}
+@keyframes xoxd-heron-bob {
+	0%,
+	100% {
+		transform: translateY(1.5px);
+	}
+	50% {
+		transform: translateY(-1.5px);
+	}
+}
+
+/* --- motion and contrast preferences ---------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+	.index_endpoint .xoxd-translate__label {
+		transition: none;
+		transform: none;
+	}
+	.index_endpoint .xoxd-phonetic__line,
+	.index_endpoint .xoxd-phonetic__glyph {
+		animation: none;
+	}
+	.index_endpoint .xoxd-heron-lane {
+		display: none;
+	}
+}
+@media (forced-colors: active) {
+	.index_endpoint .xoxd-stage {
+		display: none;
+	}
+	.index_endpoint .xoxd-translate__option[aria-selected='true'] {
+		background: Highlight;
+		color: HighlightText;
+	}
+}
