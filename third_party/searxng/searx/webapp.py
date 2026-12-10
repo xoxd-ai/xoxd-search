@@ -443,7 +443,9 @@ def render(template_name: str, **kwargs):
     kwargs['xoxd_brand'] = XOXD_PAGE_STRINGS
     # The home page stage (xoxd_search/stage.py, TIN-9053): its words in the
     # interface locale and the interface locales its translate control offers.
-    if kwargs['endpoint'] == 'index':
+    # Every render of index.html needs them, whatever the endpoint: /search
+    # with no query and index_error render it from the search endpoint.
+    if template_name == 'index.html':
         kwargs['xoxd_stage'] = xoxd_stage_context(
             locale,
             sxng_request.preferences.key_value_settings['locale'].choices,

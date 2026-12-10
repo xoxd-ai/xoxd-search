@@ -1,3 +1,4 @@
+load("@pypi//:requirements.bzl", "requirement")
 load("@rules_python//python:py_library.bzl", "py_library")
 load(":defs.bzl", "pytest_test")
 
@@ -147,6 +148,8 @@ pytest_test(
     deps = [
         "//tools:build_theme_lib",
         "//xoxd_search",
+        # The templates render through the real Jinja2, as SearXNG does.
+        requirement("jinja2"),
     ],
 )
 

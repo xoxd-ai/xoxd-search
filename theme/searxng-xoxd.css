@@ -227,12 +227,22 @@ button.category-pill {
 }
 
 /* --- focus ------------------------------------------------------------------
- * Upstream's ID rules remove the outline on the box and its two buttons. */
-:root[data-theme='xoxd'] #q:focus-visible,
+ * Upstream's ID rules remove the outline on the box and its two buttons. The
+ * ring goes on the box itself while focus is anywhere in it, so it wraps the
+ * field and both buttons. The field draws no ring of its own: on the field
+ * alone it stopped short of the search button. A focused button also rings
+ * itself, inside the box's ring. */
+:root[data-theme='xoxd'] #search_view .search_box:focus-within {
+	outline: 2px solid var(--color-primary-500);
+	outline-offset: 2px;
+}
+:root[data-theme='xoxd'] #q:focus-visible {
+	outline: none;
+}
 :root[data-theme='xoxd'] #clear_search:focus-visible,
 :root[data-theme='xoxd'] #send_search:focus-visible {
 	outline: 2px solid var(--color-primary-500);
-	outline-offset: 2px;
+	outline-offset: -2px;
 }
 
 /* Skip link: off screen until it takes focus. */

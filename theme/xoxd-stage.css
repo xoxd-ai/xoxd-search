@@ -356,12 +356,17 @@
 	display: block;
 	white-space: nowrap;
 }
+/* The sign-in sets these two lines at 0.6875rem and 0.75rem of a 16 pixel
+ * root: 11 and 12 pixels. SearXNG sets the root to 0.9em, which made them 9.9
+ * and 10.8 pixels, where the glyphs smeared into a doubled look. Divided by
+ * 0.9 they are the sign-in's sizes again and still follow the visitor's text
+ * size. */
 .index_endpoint .xoxd-translate__head {
-	font-size: 0.6875rem;
+	font-size: calc(0.6875rem / 0.9);
 	line-height: 1.1;
 }
 .index_endpoint .xoxd-translate__tail {
-	font-size: 0.75rem;
+	font-size: calc(0.75rem / 0.9);
 	line-height: 1.25;
 }
 @media (min-width: 64rem) {

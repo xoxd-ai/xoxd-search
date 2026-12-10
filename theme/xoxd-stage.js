@@ -72,6 +72,11 @@
   // One pause for every moving thing (WCAG 2.2.2): the phonetic line's button.
   let paused = false;
   const still = () => paused || reduce.matches || document.hidden;
+  // The heron's wing beat runs on the SVG's own animation clock.
+  const beat = (svg) => {
+    if (paused) svg.pauseAnimations();
+    else svg.unpauseAnimations();
+  };
 
   // ---- The phonetic line: how a speaker of each language says the name, in
   // IPA. The page's own language leads and stays alone under reduced motion.
@@ -134,6 +139,9 @@
       hint.textContent = paused ? "▶" : "❚❚";
       if (paused) html.setAttribute("data-xoxd-paused", "true");
       else html.removeAttribute("data-xoxd-paused");
+      // The attribute pauses the CSS crossing and bob. The wing beat is SMIL,
+      // which CSS does not reach: its own clock stops with the button too.
+      document.querySelectorAll(".xoxd-heron__bird").forEach(beat);
     });
     p.appendChild(button);
 

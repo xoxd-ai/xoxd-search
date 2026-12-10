@@ -29,7 +29,10 @@
   <link rel="manifest" href="{{ url_for('manifest') }}" />
   {% include "simple/head_extra.html" ignore missing %}
 </head>
-<body class="{{ endpoint }}_endpoint" >
+{#- index.html carries the home page stage from any endpoint (webapp.py
+    render): its rules are scoped to index_endpoint, so a stage page rendered
+    from the search endpoint takes that class too. -#}
+<body class="{{ endpoint }}_endpoint{% if xoxd_stage is defined and endpoint != 'index' %} index_endpoint{% endif %}" >
   {% if endpoint == 'results' %}<a class="xoxd-skip-link" href="#urls">{{ _('Skip to results') }}</a>{% endif %}
   <main id="main_{{  self._TemplateReference__context.name|replace("simple/", "")|replace(".html", "") }}" class="{{body_class}}">
     {% if errors %}

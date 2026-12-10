@@ -153,9 +153,13 @@ row", "Follow the device" and the four extras.
   `05800d19`: the 1930s Great Falls photo as a CSS background on a solid
   ground, the mist, the name in Noto Serif Display Italic, the credit, the
   phonetic line, the translate control, the heron and the photo credit.
-  `head_extra.html` links `theme/xoxd-stage.css` and `theme/xoxd-stage.js`
-  on the `index` endpoint only, and every stage rule is scoped to
-  `body.index_endpoint`. Results and every other page keep the plain ground.
+  The webapp builds the stage on every render of `index.html`: the home
+  page, `/search` with no query and the search error page, which upstream
+  renders from the `search` endpoint. `head_extra.html` links
+  `theme/xoxd-stage.css` and `theme/xoxd-stage.js` only when the stage is
+  there, and `base.html` gives that page the `index_endpoint` body class.
+  Every stage rule is scoped to `body.index_endpoint`. Results and every
+  other page keep the plain ground.
 - The mode follows the device, as on every other page. Every stage colour is
   an xoxd_theme token: the dark mist is surface-950 and primary-950, the
   light mist surface-50 and primary-100.
@@ -167,8 +171,9 @@ row", "Follow the device" and the four extras.
   interface locales. SearXNG at the pin has no Somali interface, so Somali is
   in the phonetic line and not in the control.
 - The phonetic line is the pause button for every moving thing (WCAG 2.2.2),
-  named by the catalogue's `wordmark.pause`. Under `prefers-reduced-motion`
-  the heron does not fly and neither cycle turns.
+  named by the catalogue's `wordmark.pause`. It stops the CSS crossing and
+  the heron's SMIL wing beat (`pauseAnimations()` on its SVG). Under
+  `prefers-reduced-motion` the heron does not fly and neither cycle turns.
 - With scripts off the home page is the photo, the name, the credit, the
   form and the photo credit.
 - One footer row on every page: xoxd.ai, Great Falls Tool Bus
@@ -176,7 +181,10 @@ row", "Follow the device" and the four extras.
   and About. The upstream "Powered by SearXNG" row is gone. Its credit, the
   Source code link, the issue tracker and the deploy's optional links are
   on the About page, in `info.html`. SearXNG is AGPL-3.0-or-later, and that
-  link is the source offer.
+  link is the source offer. Under the row stays Jess's footer sentence from
+  `xoxd_search/brand.py` (TIN-8889 `edc04c4a`): "Backend infrastructure may
+  include offsite burst compute provided by Modal Labs and GCP." Nothing else
+  of the upstream footer is left.
 - The photo is public domain (`theme/img/NOTICE`). Noto Serif Display is SIL
   OFL 1.1 (`theme/fonts/OFL-NotoSerifDisplay.txt`). The mono face is the
   existing `third_party/xoxd_theme` FiraCode, the same bytes as the

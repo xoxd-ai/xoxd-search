@@ -7,12 +7,17 @@ Great Falls Tool Bus and About, and the SearXNG credit moves to About."""
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 
-from xoxd_search import stage
+import jinja2
+import pytest
+
+from xoxd_search import brand, stage
 
 ROOT = Path(__file__).absolute().parents[1]
 SEARX = ROOT / "third_party/searxng/searx"
@@ -66,6 +71,75 @@ def selectors(group: str) -> list[str]:
     return [*parts, cur]
 
 
+def stage_built(template_name: str, endpoint: str) -> bool:
+    """Whether webapp.py ``render()`` builds ``xoxd_stage`` for a template
+    rendered from an endpoint: its own condition, read from the source."""
+    render = next(n for n in ast.parse(WEBAPP).body if isinstance(n, ast.FunctionDef) and n.name == "render")
+    gate = next(
+        n
+        for n in ast.walk(render)
+        if isinstance(n, ast.If) and any("kwargs['xoxd_stage']" in ast.unparse(b) for b in n.body)
+    )
+    test = compile(ast.Expression(gate.test), "webapp.py", "eval")
+    return bool(eval(test, {"template_name": template_name, "kwargs": {"endpoint": endpoint}}))  # noqa: S307
+
+
+# SearXNG's Jinja set-up (webapp.py): Flask escapes .html, the default
+# Undefined, trimmed blocks and loopcontrols.
+ENV = jinja2.Environment(
+    loader=jinja2.FileSystemLoader(str(SEARX / "templates")),
+    autoescape=jinja2.select_autoescape(["html", "xml"]),
+    trim_blocks=True,
+    lstrip_blocks=True,
+    extensions=["jinja2.ext.loopcontrols"],
+)
+SETTINGS = {"brand.issue_url": "https://github.com/xoxd-ai/xoxd-search/issues", "brand.custom.links": {}}
+OFFERED = ["en", "ar", "es", "fr", "pt", "pt-BR", "de"]
+
+
+class Prefs:
+    def get_value(self, key):
+        return {"simple_style": "auto", "center_alignment": False}.get(key)
+
+
+def url_for(endpoint, **kw):
+    return "/static/" + kw["filename"] if endpoint == "static" else "/" + endpoint + "/" + kw.get("pagename", "")
+
+
+def render(template_name: str, endpoint: str, errors=(), **extra) -> str:
+    """One page through the real templates, with what render() passes."""
+    ctx = dict(
+        url_for=url_for,
+        _=lambda text, **kw: text,
+        get_setting=lambda key, default=None: SETTINGS.get(key, default),
+        preferences=Prefs(),
+        endpoint=endpoint,
+        errors=list(errors),
+        locale_rfc5646="en",
+        rtl=False,
+        instance_name=brand.DISPLAY_NAME,
+        xoxd_brand=brand.PAGE_STRINGS,
+        client_settings="",
+        method="GET",
+        current_language="auto",
+        time_range="",
+        safesearch="0",
+        theme="simple",
+        searxng_version="2026.9.2+fd29de6c55",
+        searxng_git_url="https://github.com/xoxd-ai/xoxd-search",
+        enable_metrics=False,
+        link_token="t",
+        opensearch_url="/opensearch.xml",
+        request=type("Request", (), {"args": {}})(),
+        donation_url="",
+        body_class="",
+    )
+    if stage_built(template_name, endpoint):
+        ctx["xoxd_stage"] = stage.context("en", OFFERED)
+    ctx.update(extra)
+    return ENV.get_template("simple/" + template_name).render(**ctx)
+
+
 # --- the footer row ---------------------------------------------------------------
 
 
@@ -117,7 +191,7 @@ def test_about_page_keeps_the_searxng_credit_and_the_source_link():
 
 
 def test_stage_loads_on_the_home_page_only():
-    gate = HEAD[HEAD.index("{% if endpoint == 'index' %}") :]
+    gate = HEAD[HEAD.index("{% if xoxd_stage is defined %}") :]
     gate = gate[: gate.index("{% endif %}")]
     assert "filename='xoxd/xoxd-stage.css'" in gate and "filename='xoxd/xoxd-stage.js'" in gate
     assert HEAD.count("xoxd-stage") == 2
@@ -125,8 +199,11 @@ def test_stage_loads_on_the_home_page_only():
     for path in TEMPLATES.rglob("*.html"):
         if path.name not in ("index.html", "head_extra.html"):
             assert "xoxd-stage" not in path.read_text(), path.name
-    # The webapp builds the stage's words for the home page only.
-    assert "    if kwargs['endpoint'] == 'index':\n        kwargs['xoxd_stage'] = xoxd_stage_context(" in WEBAPP
+    # The webapp builds the stage's words for index.html, and for no other
+    # template, whatever the endpoint.
+    assert "    if template_name == 'index.html':\n        kwargs['xoxd_stage'] = xoxd_stage_context(" in WEBAPP
+    assert stage_built("index.html", "search") and stage_built("index.html", "index")
+    assert not stage_built("results.html", "results") and not stage_built("preferences.html", "preferences")
 
 
 def test_photo_rule_is_scoped_to_the_home_page_on_a_solid_ground():
@@ -264,3 +341,131 @@ def test_translate_control_sets_the_searxng_locale_preference():
     assert "COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 5" in (SEARX / "preferences.py").read_text()
     assert "window.location.reload();" in js
     assert "const codes = (DATA.choices || [])" in js
+
+
+# --- index.html from every endpoint that renders it ------------------------------
+
+
+@pytest.mark.parametrize(
+    "errors",
+    [
+        pytest.param((), id="search-with-no-query"),
+        # index_error for a SearxParameterException (400) and for any other
+        # search error (500): both append "search error" and render index.html.
+        pytest.param(("search error",), id="index-error-400"),
+        pytest.param(("search error",), id="index-error-500"),
+    ],
+)
+def test_index_renders_from_the_search_endpoint(errors):
+    html = render("index.html", "search", errors=errors)
+    # The stage, its words, its stylesheet and script, and the body class
+    # its rules are scoped to.
+    assert '<body class="search_endpoint index_endpoint" >' in html
+    assert "/static/xoxd/xoxd-stage.css" in html and "/static/xoxd/xoxd-stage.js" in html
+    assert f'<p class="xoxd-photo-credit">{stage.CREDIT["en"]}</p>' in html
+    data = re.search(r'<script type="application/json" id="xoxd-stage-data">(.*?)</script>', html).group(1)
+    assert json.loads(data)["pause"] == stage.PAUSE["en"]
+    if errors:
+        assert '<div class="dialog-error" role="alert">' in html and "<li>search error</li>" in html
+    else:
+        assert "dialog-error" not in html
+
+
+def test_home_page_and_results_render():
+    home = render("index.html", "index")
+    assert '<body class="index_endpoint" >' in home and "/static/xoxd/xoxd-stage.css" in home
+    # A page without the stage has neither its files nor its class.
+    about = render("info.html", "info", **about_page("search-syntax"))
+    assert '<body class="info_endpoint" >' in about and "xoxd-stage" not in about
+
+
+# --- the footer and the About credit, rendered -------------------------------------
+
+
+def about_page(name: str) -> dict:
+    page = type("Page", (), {"title": name, "html": "<p>page text</p>"})
+    return {"all_pages": [(name, "en", page)], "active_page": page, "active_pagename": name, "pagename": name}
+
+
+def test_searxng_credit_renders_on_about_only():
+    about = render("info.html", "info", **about_page("about"))
+    other = render("info.html", "info", **about_page("search-syntax"))
+    credit = 'Powered by <a href="https://github.com/searxng/searxng">SearXNG</a>'
+    assert credit in about and '<a href="https://github.com/xoxd-ai/xoxd-search">Source code</a>' in about
+    assert "xoxd-searxng-credit" not in other and "Powered by" not in other
+    assert "Source code" not in other
+
+
+def test_footer_is_the_row_and_the_ruled_sentence():
+    html = render("index.html", "index")
+    foot = html[html.index("<footer>") + len("<footer>") : html.index("</footer>")]
+    links = re.findall(r'<li><a href="([^"]+)">([^<]+)</a></li>', foot)
+    assert links == [
+        ("https://xoxd.ai", "xoxd.ai"),
+        ("https://greatfallstoolbus.org", "Great Falls Tool Bus"),
+        ("/info/about", "About"),
+    ]
+    # Jess, TIN-8889 edc04c4a: the footer sentence stays, under the row.
+    assert brand.FOOTER == "Backend infrastructure may include offsite burst compute provided by Modal Labs and GCP."
+    rest = re.sub(r'<ul class="xoxd-footer-row">.*?</ul>', "", foot, flags=re.S)
+    assert rest.split() == f'<p class="xoxd-footer-note">{brand.FOOTER}</p>'.split()
+    assert foot.index("xoxd-footer-row") < foot.index("xoxd-footer-note")
+
+
+# --- the pause button --------------------------------------------------------------
+
+
+def test_pause_button_is_named_and_stops_the_wing_beat():
+    js = code(STAGE_JS)
+    # The button's name is the catalogue's wordmark.pause, in the page's language.
+    assert 'button.setAttribute("aria-label", DATA.pause || "");' in js
+    assert stage.context("fr", OFFERED)["data"]["pause"] == stage.PAUSE["fr"]
+    # The wing beat is SMIL: CSS cannot pause it, so the button stops the SVG's
+    # own clock for every heron in the sky (WCAG 2.2.2).
+    assert "<animate " in js
+    assert "if (paused) svg.pauseAnimations();" in js and "else svg.unpauseAnimations();" in js
+    click = js[js.index('button.addEventListener("click"') :]
+    click = click[: click.index("});")]
+    assert 'document.querySelectorAll(".xoxd-heron__bird").forEach(beat);' in click
+    # A heron never starts while paused.
+    assert "if (flying || still() || forced.matches) return;" in js
+
+
+# --- the words are the catalogue's ---------------------------------------------------
+
+# sha256 of the stage words as canonical JSON (sorted keys, no spaces, UTF-8),
+# taken from xoxd-ai/xoxd.ai 05800d19feb562652fc65e791a8c1898fe722084
+# keycloak/i18n/catalogue.mjs by a node import of order, locales, phonetic and
+# the keys translate.action, translate.speaks, translate.choose, wordmark.pause
+# and credit.falls. Any edit to a string in stage.py changes it.
+CATALOGUE_SHA256 = "215265c7ad9041cfe7373e315fccdea317bef4837469742df53f9f344380d960"
+
+
+def test_stage_words_match_the_catalogue_digest():
+    words = {
+        "order": stage.ORDER,
+        "locales": stage.LOCALES,
+        "translate": stage.TRANSLATE,
+        "pause": stage.PAUSE,
+        "credit": stage.CREDIT,
+        "phonetic": stage.PHONETIC,
+    }
+    canonical = json.dumps(words, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    assert hashlib.sha256(canonical.encode()).hexdigest() == CATALOGUE_SHA256
+
+
+def test_stage_script_names_no_protocol_relative_url():
+    js = code(STAGE_JS)
+    # A string, template or attribute value that starts with // loads from
+    # another host over the page's own scheme.
+    assert not re.search(r"""["'`(=]\s*//""", js)
+    assert not re.search(r"""["'`(=]\s*//""", code(STAGE_CSS))
+
+
+def test_translate_lines_take_the_sign_in_sizes():
+    # SearXNG's root is 0.9em: the sign-in's 0.6875rem and 0.75rem, divided by
+    # 0.9, are its 11 and 12 pixels again.
+    css = code(STAGE_CSS)
+    assert "font-size: calc(0.6875rem / 0.9);" in block(css, ".index_endpoint .xoxd-translate__head {")
+    tail = css[css.index(".index_endpoint .xoxd-translate__head {") :]
+    assert "font-size: calc(0.75rem / 0.9);" in block(tail, ".index_endpoint .xoxd-translate__tail {")
