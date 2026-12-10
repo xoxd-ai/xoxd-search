@@ -7,7 +7,9 @@ answers 403 without it. This version uses reddit's application-only OAuth
 grant: a client id and secret from a reddit "script" app buy a bearer token,
 and the search goes to ``oauth.reddit.com``. Without both, :py:obj:`setup`
 refuses and the engine does not load. A deploy names the engine only when it
-has them.
+has them. Each key not in the settings is read from the environment,
+``XOXD_REDDIT_CLIENT_ID`` and ``XOXD_REDDIT_CLIENT_SECRET``, so a deploy can
+keep them in a Secret instead of the settings file.
 
 .. code:: yaml
 
@@ -20,6 +22,7 @@ has them.
 
 import base64
 import json
+import os
 import threading
 import time
 from datetime import datetime
@@ -55,8 +58,11 @@ _token_lock = threading.Lock()
 
 
 def setup(engine_settings):
-    """Refuse to load without a client id and secret."""
-    if engine_settings.get("client_id") and engine_settings.get("client_secret"):
+    """Refuse to load without a client id and secret, from settings or the environment."""
+    global client_id, client_secret  # pylint: disable=global-statement
+    client_id = engine_settings.get("client_id") or os.environ.get("XOXD_REDDIT_CLIENT_ID", "")
+    client_secret = engine_settings.get("client_secret") or os.environ.get("XOXD_REDDIT_CLIENT_SECRET", "")
+    if client_id and client_secret:
         return True
     logger.error("reddit: client_id and client_secret are required")  # pylint: disable=undefined-variable
     return False

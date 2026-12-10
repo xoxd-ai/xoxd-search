@@ -6,6 +6,9 @@ podcastindex.org put its web endpoint behind a proof-of-work challenge. This
 version calls the official API at api.podcastindex.org, which signs each
 request with an API key and secret. Without both, :py:obj:`setup` refuses and
 the engine does not load. A deploy names the engine only when it has the key.
+Each key not in the settings is read from the environment,
+``XOXD_PODCASTINDEX_API_KEY`` and ``XOXD_PODCASTINDEX_API_SECRET``, so a deploy
+can keep them in a Secret instead of the settings file.
 
 .. code:: yaml
 
@@ -17,6 +20,7 @@ the engine does not load. A deploy names the engine only when it has the key.
 """
 
 import hashlib
+import os
 import time
 from datetime import datetime
 from urllib.parse import urlencode
@@ -37,8 +41,11 @@ api_secret = ""
 
 
 def setup(engine_settings):
-    """Refuse to load without an API key and secret."""
-    if engine_settings.get("api_key") and engine_settings.get("api_secret"):
+    """Refuse to load without an API key and secret, from settings or the environment."""
+    global api_key, api_secret  # pylint: disable=global-statement
+    api_key = engine_settings.get("api_key") or os.environ.get("XOXD_PODCASTINDEX_API_KEY", "")
+    api_secret = engine_settings.get("api_secret") or os.environ.get("XOXD_PODCASTINDEX_API_SECRET", "")
+    if api_key and api_secret:
         return True
     logger.error("podcastindex: api_key and api_secret are required")  # pylint: disable=undefined-variable
     return False

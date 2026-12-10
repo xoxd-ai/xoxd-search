@@ -86,8 +86,35 @@ def _configure(mod, settings):
     ],
 )
 def test_engine_refuses_to_load_without_its_credentials(monkeypatch, name, settings):
+    for var in ENV_KEYS[name].values():
+        monkeypatch.delenv(var, raising=False)
     mod = _load(monkeypatch, name)
     assert mod.setup({"name": name, **settings}) is False
+
+
+ENV_KEYS = {
+    "reddit": {"client_id": "XOXD_REDDIT_CLIENT_ID", "client_secret": "XOXD_REDDIT_CLIENT_SECRET"},
+    "podcastindex": {"api_key": "XOXD_PODCASTINDEX_API_KEY", "api_secret": "XOXD_PODCASTINDEX_API_SECRET"},
+}
+
+
+@pytest.mark.parametrize("name", sorted(ENV_KEYS))
+def test_engine_reads_missing_keys_from_the_environment(monkeypatch, name):
+    """blahaj mounts the keys from a Secret as env, so settings.yml holds none."""
+    keys = ENV_KEYS[name]
+    for setting, var in keys.items():
+        monkeypatch.setenv(var, f"env-{setting}")
+    mod = _load(monkeypatch, name)
+    assert mod.setup({"name": name}) is True
+    assert {k: getattr(mod, k) for k in keys} == {k: f"env-{k}" for k in keys}
+    # A key in the settings wins over the environment.
+    first = next(iter(keys))
+    assert mod.setup({"name": name, first: "from-settings"}) is True
+    assert getattr(mod, first) == "from-settings"
+    # One key alone is not enough.
+    monkeypatch.delenv(keys[first])
+    mod = _load(monkeypatch, name)
+    assert mod.setup({"name": name}) is False
 
 
 def test_no_engine_attribute_is_none(monkeypatch):

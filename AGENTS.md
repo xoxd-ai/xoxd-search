@@ -279,6 +279,10 @@ image's default `settings.yml` names neither, and a deploy names each one only
 when it has the keys. `//tests:engines_test` holds both engines and
 `//tests:settings_test` holds the default settings.
 
+A key missing from the settings is read from the environment:
+`XOXD_REDDIT_CLIENT_ID`, `XOXD_REDDIT_CLIENT_SECRET`,
+`XOXD_PODCASTINDEX_API_KEY` and `XOXD_PODCASTINDEX_API_SECRET`. blahaj mounts
+them from a Secret, so its settings ConfigMap holds no key.
 A wrong reddit id or secret raises `SearxEngineAccessDeniedException`, so
 SearXNG suspends the engine. A new reddit app needs reddit's approval for API
 access before its keys work.
