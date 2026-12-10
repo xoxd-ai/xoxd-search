@@ -357,6 +357,33 @@ with that plugin on (`PER_VISITOR_PLUGINS`). Such a search counts as
 `per_visitor`, never as a miss, and leaves the Valkey vector cache alone.
 `//tests:latency_test` holds it.
 
+### Instant answers and the cache
+
+Jess ruled on December 10 2026 (TIN-9053) that search turns on "All upstream
+defaults" for plugins. Each answer source works as follows at the pin:
+
+| Query form | Source | Note |
+|---|---|---|
+| `2+2*3` | `calculator` | Client side since upstream `fb089ae297`. The HTML page answers in the browser. JSON never carries it |
+| `10 km to mi`, `3 km in m` | `unit_converter` | The target must be a unit symbol: `mi`, not `miles` |
+| `user-agent`, `ip` | `self_info` | The query must start with the keyword. `what is my user agent` gets no answer |
+| `md5 hello` | `hash_plugin` | |
+
+`pg_cache` stores its row from `SearchWithPlugins.after_close`, after the
+container closes. Before, its `post_search` read the ordered results, which
+closed the container. The plugin set is a Python set, so its order differs by
+process. Every plugin that ran after `pg_cache` lost its answer on a fresh
+search.
+
+A row keeps its engines' plain text answers and infoboxes after its results.
+Each one is a dict with the key `xoxd_extra` and no top-level `url`, so
+`restore_results` and older images skip it. `result_count` counts results
+only. Only an exact hit shows them again. A semantic hit is a different
+query, so its sums and conversions would be wrong. Plugin and answerer
+answers are never stored. Plugins answer again on every hit, and `self_info`
+answers with the visitor's address. A query whose first word names an
+answerer (`random`, `avg` and the rest) reads no row.
+
 ## Cache schema rollout and rollback
 
 0004 adds `time_range` and `engines`, both text with an empty default. The

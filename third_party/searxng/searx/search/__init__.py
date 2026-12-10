@@ -256,9 +256,27 @@ class SearchWithPlugins(Search):
         # * https://werkzeug.palletsprojects.com/en/2.0.x/local/#werkzeug.local.LocalProxy._get_current_object
         # pylint: enable=line-too-long
         self.request = request._get_current_object()
+        # Work a plugin hands over in post_search, run once the container is
+        # closed. A plugin that reads the ordered results must wait for this:
+        # get_ordered_results closes the container, and a closed container
+        # drops the answers of every plugin whose post_search runs later
+        # (pg_cache, TIN-9053).
+        self.after_close: list = []
 
     def _on_result(self, result):
         return searx.plugins.STORAGE.on_result(self.request, self, result)
+
+    def finish(self) -> ResultContainer:
+        """Close the container once, then run the work in ``after_close``."""
+        if not self.result_container._closed:  # pylint: disable=protected-access
+            self.result_container.close()
+        work, self.after_close = self.after_close, []
+        for fn in work:
+            try:
+                fn()
+            except Exception:  # pylint: disable=broad-except
+                logger.exception("after_close work failed")
+        return self.result_container
 
     def search(self) -> ResultContainer:
 
@@ -266,9 +284,7 @@ class SearchWithPlugins(Search):
             super().search()
 
         searx.plugins.STORAGE.post_search(self.request, self)
-        self.result_container.close()
-
-        return self.result_container
+        return self.finish()
 
     def search_two_phase(self, fast_timeout: float = 2.5):
         """Two-phase search with the plugin hooks around it.

@@ -702,8 +702,7 @@ def search():
         # runs every engine once and keeps every result.
         if output_format == 'html' and xoxd_runtime.config().two_phase_html:
             _, sse_session_id = search_obj.search_two_phase()
-            search_obj.result_container.close()
-            result_container = search_obj.result_container
+            result_container = search_obj.finish()
         else:
             result_container = search_obj.search()
 
