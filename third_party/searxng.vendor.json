@@ -34,6 +34,7 @@
     "searx/infopage/fr/about.md",
     "searx/infopage/id/about.md",
     "searx/infopage/it/about.md",
+    "searx/plugins/ahmia_filter.py",
     "searx/plugins/pg_cache.py",
     "searx/search/__init__.py",
     "searx/settings.yml",

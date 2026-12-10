@@ -390,6 +390,58 @@ def test_a_per_visitor_plugin_neither_reads_nor_stores_a_row(monkeypatch):
     assert db.statements.count(cache.STORE_SQL) == stores + 1
 
 
+def test_an_onion_search_neither_reads_nor_stores_a_row(monkeypatch):
+    # TIN-9053: ahmia_filter can be turned off by a visitor and the refresh-ahead
+    # search runs no plugin, so a stored onion row could skip the blacklist.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    rc.store(p, [{"url": "https://old.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    sys.modules["searx.engines"].engines.update({
+        "torch": type("E", (), {"categories": ["onions", "other"]})(),
+        "bing": type("E", (), {"categories": ["general", "web"]})(),
+    })
+    ref = type("Ref", (), {})
+    torch_ref, bing_ref = ref(), ref()
+    torch_ref.name, bing_ref.name = "torch", "bing"
+    reads = len(db.statements)
+    search = _Search(fail=False)
+    search.search_query = type("Q", (_Query,), {"engineref_list": [bing_ref, torch_ref]})()
+    assert plugin.pre_search(None, search) is True
+    assert search.result_container.taken == []
+    assert len(db.statements) == reads
+    snap = rc.counters.snapshot()
+    assert snap[counters.ONION_SEARCH] == 1
+    assert snap[counters.PER_VISITOR] == 0
+    plugin.post_search(None, search)
+    assert len(db.statements) == reads
+    # A search without an onion engine is not held back.
+    per_visitor = plugin.pre_search.__globals__["per_visitor"]
+    plain = _Search(fail=False)
+    plain.search_query = type("Q", (_Query,), {"engineref_list": [bing_ref]})()
+    assert per_visitor(plain) is False
+    assert per_visitor(search) is True
+
+
+def test_without_an_onion_engine_no_reference_is_read(monkeypatch):
+    # blahaj#2965 review: the onion check runs on every search. With no onion
+    # engine loaded it returns before it reads the search's engine references.
+    rc = cache.ResultCache(FakeDB(), None, Config())
+    plugin = _load_plugin(monkeypatch, rc)
+    sys.modules["searx.engines"].engines.update({"bing": type("E", (), {"categories": ["general"]})()})
+    onion_search = plugin.pre_search.__globals__["onion_search"]
+
+    class Refs:
+        def __iter__(self):
+            raise AssertionError("read the engine references")
+
+    search = _Search(fail=False)
+    search.search_query = type("Q", (_Query,), {"engineref_list": Refs()})()
+    assert onion_search(search) is False
+    assert plugin.pre_search.__globals__["_onion_engines"] == frozenset()
+
+
 def test_a_replay_error_runs_the_engines_and_rewrites_the_row_once(monkeypatch):
     # Item C of the search-scale plan: the replay error went up to the plugin
     # storage, the engines ran and post_search stored the row on every hit.
@@ -530,6 +582,105 @@ def test_an_answerer_query_reads_no_row(monkeypatch):
     assert plugin.pre_search(None, search) is True
     assert len(db.statements) == reads
     assert search.result_container.taken == []
+
+
+def _onion_query(query):
+    """A query class that sends torch, with torch loaded in the onions category."""
+    sys.modules["searx.engines"].engines.update({
+        "torch": type("E", (), {"categories": ["onions", "other"]})(),
+    })
+    torch_ref = type("Ref", (), {"name": "torch"})()
+    return type("Q", (_Query,), {"query": query, "engineref_list": [torch_ref]})
+
+
+def test_an_onion_search_is_never_stored_on_the_deferred_path(monkeypatch):
+    # xoxd-search#17 moved the store after the container closes. An onion
+    # search must still never read, store, refresh or count as anything but
+    # onion_search, even with an answerer keyword and a per-visitor plugin.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    rc.store(params("random onion"), [{"url": "https://r.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    lookups, refreshes = [], []
+    monkeypatch.setattr(rc, "lookup", lambda p: lookups.append(p))
+    monkeypatch.setattr(rc, "refresh", lambda *a, **kw: refreshes.append(a))
+    search = _HookedSearch(query="random onion")
+    search.search_query = _onion_query("random onion")()
+    search.user_plugins.append("oa_doi_rewrite")
+    writes = db.statements.count(cache.STORE_SQL)
+    assert plugin.pre_search(None, search) is True
+    assert search.result_container.taken == []
+    plugin.post_search(None, search)
+    assert search.after_close == []
+    search.result_container.extend("torch", [{"answer": "an onion answer"}])
+    search.result_container.extend("torch", [{"infobox": "Onion", "id": "x", "urls": []}])
+    search.finish()
+    # The deferred store refuses on its own too.
+    plugin._store(rc, search)  # pylint: disable=protected-access
+    assert db.statements.count(cache.STORE_SQL) == writes
+    assert lookups == [] and refreshes == []
+    snap = rc.counters.snapshot()
+    assert snap[counters.ONION_SEARCH] == 1
+    assert snap[counters.PER_VISITOR] == 0
+    assert (snap[counters.EXACT_HIT], snap[counters.SEMANTIC_HIT], snap[counters.MISS]) == (0, 0, 0)
+
+
+def test_a_check_before_engines_load_caches_no_empty_set(monkeypatch):
+    # xoxd-search#16 review: without the ``if engines:`` guard a search that
+    # ran before the engines loaded would cache an empty set, and that worker
+    # would then store every onion search.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    plugin = _load_plugin(monkeypatch, rc)
+    names = plugin.pre_search.__globals__["onion_engine_names"]
+    engines = sys.modules["searx.engines"].engines
+    engines.clear()
+    assert names() == frozenset()
+    assert plugin.pre_search.__globals__["_onion_engines"] is None
+    search = _HookedSearch(query="hidden wiki")
+    search.search_query = _onion_query("hidden wiki")()
+    writes = db.statements.count(cache.STORE_SQL)
+    assert plugin.pre_search(None, search) is True
+    plugin.post_search(None, search)
+    search.finish()
+    assert db.statements.count(cache.STORE_SQL) == writes
+    assert rc.counters.snapshot()[counters.ONION_SEARCH] == 1
+
+
+class _Askers:
+    def __init__(self):
+        self.recorded = []
+
+    def record(self, query, client):
+        self.recorded.append((query, client))
+
+
+def test_an_onion_search_is_not_counted_toward_the_typeahead(monkeypatch):
+    # xoxd-search#16 review: the client counter feeds suggestions shown to
+    # every visitor. An onion query is not recorded. A per-visitor search is
+    # recorded as before, because only its results depend on the visitor.
+    from xoxd_search import runtime
+
+    rc = cache.ResultCache(FakeDB(), None, Config())
+    plugin = _load_plugin(monkeypatch, rc)
+    askers = _Askers()
+    monkeypatch.setattr(sys.modules["searx.valkeydb"], "client", lambda: object())
+    monkeypatch.setattr(runtime, "client_counter", lambda valkey: askers)
+    monkeypatch.setattr(rc, "use_valkey", lambda valkey: None)
+    request = type("R", (), {"remote_addr": "203.0.113.9"})()
+
+    onion = _HookedSearch(query="hidden wiki")
+    onion.search_query = _onion_query("hidden wiki")()
+    onion.user_plugins.append("oa_doi_rewrite")
+    assert plugin.pre_search(request, onion) is True
+    assert askers.recorded == []
+
+    visitor = _Search(fail=False, user_plugins=("pg_cache", "oa_doi_rewrite"))
+    visitor.search_query = type("Q", (_Query,), {"query": "doi lookup"})()
+    assert plugin.pre_search(request, visitor) is True
+    plain = _HookedSearch(query="rust async")
+    assert plugin.pre_search(request, plain) is True
+    assert askers.recorded == [("doi lookup", "203.0.113.9"), ("rust async", "203.0.113.9")]
 
 
 def test_search_with_plugins_closes_before_the_deferred_work():

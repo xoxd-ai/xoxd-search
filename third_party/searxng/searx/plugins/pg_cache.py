@@ -47,9 +47,56 @@ if t.TYPE_CHECKING:
 PER_VISITOR_PLUGINS = frozenset({"oa_doi_rewrite"})
 
 
+# A search that sends an onion engine neither reads nor stores a row either.
+# ahmia_filter drops onion results on Ahmia's blacklist, but a visitor can turn
+# it off, and the refresh-ahead search runs no plugin at all. A stored row could
+# then hand a blacklisted onion address to a later visitor (TIN-9053).
+ONION_CATEGORY = "onions"
+
+# Names of the loaded engines in the onions category. Engines load before the
+# first search and do not change after, so the set is built once, on the first
+# search that finds engines loaded.
+_onion_engines: frozenset[str] | None = None
+
+
+def onion_engine_names() -> frozenset[str]:
+    global _onion_engines  # pylint: disable=global-statement
+    if _onion_engines is not None:
+        return _onion_engines
+    from searx.engines import engines  # pylint: disable=import-outside-toplevel
+
+    names = frozenset(
+        name for name, engine in engines.items() if ONION_CATEGORY in (getattr(engine, "categories", None) or ())
+    )
+    if engines:
+        _onion_engines = names
+    return names
+
+
+def onion_search(search) -> bool:
+    """True when the search sends at least one engine of the onions category.
+    Without an onion engine loaded it reads no engine reference."""
+    names = onion_engine_names()
+    if not names:
+        return False
+    return any(getattr(ref, "name", None) in names for ref in getattr(search.search_query, "engineref_list", None) or ())
+
+
+def skip_reason(search) -> str | None:
+    """The counter a search that neither reads nor stores a row adds, or None
+    when the cache serves it. An onion search counts as ``onion_search`` even
+    with a per-visitor plugin on."""
+    if onion_search(search):
+        return ctr.ONION_SEARCH
+    if not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ()):
+        return ctr.PER_VISITOR
+    return None
+
+
 def per_visitor(search) -> bool:
-    """True when the visitor turned on a plugin that rewrites results per visitor."""
-    return not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ())
+    """True when the visitor turned on a plugin that rewrites results per visitor,
+    or the search sends an onion engine."""
+    return skip_reason(search) is not None
 
 
 def answerer_query(query: str) -> bool:
@@ -128,22 +175,28 @@ class SXNGPlugin(Plugin):
         if cache is None:
             return True
         params = SearchParams.from_search_query(search.search_query)
+        reason = skip_reason(search)
         # Count this client once among the askers of this exact text; the
-        # typeahead offers a query only after enough distinct clients.
+        # typeahead offers a query only after enough distinct clients. An
+        # onion search is not counted, so its text never reaches another
+        # visitor's suggestions. A per-visitor search still counts: its text
+        # is an ordinary query, only its results are per visitor.
         valkey = searx.valkeydb.client()
         counter = runtime.client_counter(valkey)
-        if counter is not None:
+        if counter is not None and reason != ctr.ONION_SEARCH:
             counter.record(params.query, getattr(request, "remote_addr", None))
+        if reason is not None:
+            # Not a lookup, so neither a hit nor a miss. The vector cache and
+            # the store stay untouched. This runs before the answerer check,
+            # so an onion or per-visitor search that starts with an answerer
+            # keyword is counted and never stored either.
+            cache.counters.add(reason)
+            search._pg_cache_hit = False  # pylint: disable=protected-access
+            search._xoxd_skip_store = True  # pylint: disable=protected-access
+            return True
         if answerer_query(params.query):
             # The answerers answer, or the engines run and store as on a miss.
             search._pg_cache_hit = False  # pylint: disable=protected-access
-            return True
-        if per_visitor(search):
-            # Not a lookup, so neither a hit nor a miss. The vector cache and
-            # the store stay untouched.
-            cache.counters.add(ctr.PER_VISITOR)
-            search._pg_cache_hit = False  # pylint: disable=protected-access
-            search._xoxd_skip_store = True  # pylint: disable=protected-access
             return True
         # Query vectors are shared through Valkey, so a repeat on the other
         # pod needs no embed call. Without Valkey every lookup embeds.
@@ -239,6 +292,11 @@ class SXNGPlugin(Plugin):
         return None
 
     def _store(self, cache, search: "SearchWithPlugins") -> None:
+        if per_visitor(search):
+            # The deferred store checks again: nothing it writes, results,
+            # answers or infoboxes, may come from an onion or per-visitor
+            # search (TIN-9053).
+            return None
         params = SearchParams.from_search_query(search.search_query)
         try:
             results = snapshot(search.result_container)
