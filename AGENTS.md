@@ -301,7 +301,9 @@ to make this the browser's search engine.
 - `/default-search` is the fork's own route and `default_search.html`, linked
   under the home page box and from About. Every guide is in the markup.
   `theme/xoxd-default-search.js` reads the user agent and shows that
-  browser's guide first. It makes no request and stores nothing. The words
+  browser's guide first. Chrome, Firefox, Edge and Opera on iPhone and iPad
+  match no guide, so they see every guide. It makes no request and stores
+  nothing. The words
   are English only, in `default_engine.WORDS`, and `NEEDS_TRANSLATION` names
   the locales the translation pass owes.
 - `extensions/` holds the Firefox and Chrome packages: a manifest and icons
@@ -309,6 +311,10 @@ to make this the browser's search engine.
   `extensions/README.md` has the store text and the steps only Jess can do.
   The buttons show when the two variables above are set.
 - `//tests:default_engine_test` and `//tests:extensions_test` hold this.
+  Flask is not in the test environment. The test runs the bodies of
+  `opensearch()` and `default_search()` from `webapp.py` with stand-ins for
+  `render`, `url_for` and the request. The URL map and `webapp.render()`
+  stay unpinned.
 
 ## Typeahead embedder
 

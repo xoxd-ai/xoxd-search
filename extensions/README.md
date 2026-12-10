@@ -39,6 +39,11 @@ Chrome wants an absolute HTTPS address.
 The add-on id `great-falls-metasearch@xoxd.ai` cannot change after the first
 signed upload.
 
+The Firefox add-on does nothing on Android. Its manifest has no
+`gecko_android` key, and Firefox for Android does not support
+`chrome_settings_overrides`. On addons.mozilla.org, leave Android unticked
+under the platforms of the upload.
+
 The icons are the fork's favicon art, SearXNG's mark, drawn at four sizes
 (`theme/icons/NOTICE`). SearXNG is AGPL-3.0-or-later. A mark of Jess's own
 can replace them before the listing.
@@ -107,7 +112,8 @@ Category: Search tools (Firefox), Tools (Chrome).
    and the privacy answers above, add screenshots and submit for review.
 4. addons.mozilla.org: sign in with a Mozilla account, submit
    `great-falls-metasearch-firefox-1.0.0.zip` as a listed add-on and paste the
-   same text. Self-distribution instead: submit it as unlisted, or sign it with
+   same text. Tick Firefox only and leave Android unticked. Self-distribution
+   instead: submit it as unlisted, or sign it with
    `web-ext sign --channel unlisted` and her AMO API keys, then host the
    signed file.
 5. Microsoft Edge Add-ons: register in Partner Center with a Microsoft

@@ -100,8 +100,8 @@ WORDS: dict[str, dict[str, t.Any]] = {
                     "Under Default Search Engine, choose {name}.",
                 ],
                 "fallback": (
-                    "No Add item? In Settings, Search, click Add or Add search engine below the list of "
-                    "search engines. Name it {long} and paste this address."
+                    "No Add item? In Settings, Search, find the Search Shortcuts table and click the Add "
+                    "button below it. Name it {long} and paste this address. Then do step 4."
                 ),
                 "template": "search",
             },
@@ -151,14 +151,14 @@ WORDS: dict[str, dict[str, t.Any]] = {
                 "template": "",
             },
             "safari-ios": {
-                "browser": "Safari on iPhone",
+                "browser": "Safari on iPhone and iPad",
                 "lead": (
-                    "Safari on iPhone also offers only the search engines Apple lists. "
+                    "Safari on iPhone and iPad also offers only the search engines Apple lists. "
                     "You can put this site on your Home Screen instead."
                 ),
                 "steps": [
                     "Open the home page of this site in Safari.",
-                    "Tap Share. On newer iPhones, tap ⋯ first.",
+                    "Tap Share. If you do not see Share, tap ⋯ first.",
                     "Tap Add to Home Screen.",
                     "Tap Add.",
                 ],

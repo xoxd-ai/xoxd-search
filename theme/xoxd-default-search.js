@@ -9,9 +9,14 @@
   if (!root) return;
 
   // The guide for a user agent, or "" when none fits. iPadOS reports a Mac,
-  // so a Mac with touch points is an iPhone or iPad.
+  // so a Mac with touch points is an iPhone or iPad. No guide here covers
+  // Chrome, Firefox, Edge or Opera on iPhone and iPad, so they get "" and
+  // every guide stays in view, with no "Showing the steps for" note.
   const detect = (ua, touch) => {
-    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return "safari-ios";
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) {
+      if (/CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\/|OPT\//.test(ua)) return "";
+      return "safari-ios";
+    }
     if (/Android/.test(ua)) {
       if (/Firefox\//.test(ua)) return "firefox-android";
       if (/Chrome\//.test(ua) && !/EdgA\/|SamsungBrowser\/|OPR\//.test(ua)) return "chrome-android";

@@ -4,6 +4,7 @@ guide page at /default-search, its links and the store buttons."""
 
 from __future__ import annotations
 
+import ast
 import re
 import struct
 import xml.etree.ElementTree as ET
@@ -160,6 +161,63 @@ def test_every_page_advertises_the_engine_by_its_short_name():
             extra["xoxd_stage"] = stage.context("en", ["en"])
         html = render(name, endpoint, **extra)
         assert '<link title="Great Falls" type="application/opensearchdescription+xml" rel="search"' in html, name
+
+
+def view(name: str, **names):
+    """Run a view function's own source from webapp.py with stand-ins for what
+    it reads from Flask. Flask is not in the test environment, so this pins
+    the route bodies, not the URL map or webapp.render()."""
+    tree = ast.parse(WEBAPP)
+    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+    node.decorator_list = []
+    module = ast.Module(body=[node], type_ignores=[])
+    calls = []
+
+    def fake_render(template_name, **kwargs):
+        calls.append((template_name, kwargs))
+        return render(template_name, name, **kwargs)
+
+    class Preferences:
+        def get_value(self, key):
+            return {"locale": "en", "autocomplete": "duckduckgo"}[key]
+
+    namespace = {
+        "render": fake_render,
+        "url_for": url_for,
+        "sxng_request": type("SxngRequest", (), {"preferences": Preferences()})(),
+        "xoxd_default_engine": default_engine,
+        "Response": lambda response, status, mimetype: {"body": response, "status": status, "mimetype": mimetype},
+    }
+    namespace.update(names)
+    exec(compile(module, "webapp.py", "exec"), namespace)
+    return namespace[name](), calls
+
+
+def test_opensearch_route_body_renders_a_get_description():
+    resp, calls = view("opensearch")
+    assert [c[0] for c in calls] == ["opensearch.xml"]
+    assert resp["status"] == 200 and resp["mimetype"] == "application/opensearchdescription+xml"
+    doc = ET.fromstring(resp["body"].encode())
+    urls = {u.get("rel"): u for u in doc.findall(OS + "Url")}
+    assert urls["results"].get("template") == "https://search.xoxd.ai/search?q={searchTerms}"
+    assert urls["results"].get("method") == "GET"
+    assert urls["suggestions"].get("template") == "https://search.xoxd.ai/autocompleter?q={searchTerms}"
+    assert doc.find(OS + "ShortName").text == "Great Falls"
+
+
+def test_default_search_route_body_renders_every_guide_and_reads_the_store_env(monkeypatch):
+    for key in STORES:
+        monkeypatch.delenv(key, raising=False)
+    html, calls = view("default_search")
+    assert [c[0] for c in calls] == ["default_search.html"]
+    ids = re.findall(r'<section class="xoxd-engine__guide" id="guide-([a-z-]+)"', html)
+    assert ids == default_engine.ORDER
+    assert 'id="copy-other" readonly value="https://search.xoxd.ai/search?q=%s"' in html
+    assert "Add to Firefox" not in html
+
+    monkeypatch.setenv("XOXD_FIREFOX_ADDON_URL", STORES["XOXD_FIREFOX_ADDON_URL"])
+    html, _ = view("default_search")
+    assert f'href="{STORES["XOXD_FIREFOX_ADDON_URL"]}"' in html and "Add to Chrome" not in html
 
 
 # --- the guide page -----------------------------------------------------------------
@@ -358,3 +416,23 @@ def test_phone_targets_reach_44_pixels():
     stage_css = (ROOT / "theme/xoxd-stage.css").read_text()
     link = stage_css[stage_css.index(".index_endpoint .xoxd-engine-link a {") :]
     assert "min-height: 44px;" in link[: link.index("}")]
+
+
+def test_ios_browsers_other_than_safari_get_every_guide():
+    code = re.sub(r"^\s*//.*$", "", SCRIPT, flags=re.M)
+    ios = code[code.index("if (/iPhone|iPad|iPod/.test(ua)") :]
+    ios = ios[: ios.index("if (/Android/.test(ua))")]
+    # Chrome, Firefox, Edge and Opera on iOS are not told they are Safari.
+    for token in ("CriOS", "FxiOS", "EdgiOS", "OPiOS"):
+        assert token in ios, token
+    assert re.search(r'if \(/CriOS\\/\|FxiOS\\/\|EdgiOS\\/\|OPiOS\\/[^)]*\.test\(ua\)\) return "";\n\s*return "safari-ios";', ios)
+    by = {g["id"]: g for g in default_engine.context("en", SITE, {})["guides"]}
+    assert by["safari-ios"]["browser"] == "Safari on iPhone and iPad"
+    assert by["safari-ios"]["steps"][1] == "Tap Share. If you do not see Share, tap ⋯ first."
+
+
+def test_firefox_fallback_names_the_add_button_under_search_shortcuts():
+    by = {g["id"]: g for g in default_engine.context("en", SITE, {})["guides"]}
+    fallback = by["firefox"]["fallback"]
+    assert "Search Shortcuts table" in fallback and "Add" in fallback
+    assert "Default Search Engine" not in fallback
