@@ -51,12 +51,20 @@ pytest_test(
 )
 
 pytest_test(
+    name = "engines_test",
+    size = "small",
+    src = "test_engines.py",
+    data = ["//third_party:searxng_searx"],
+)
+
+pytest_test(
     name = "settings_test",
     size = "small",
     src = "test_settings.py",
     data = [
         "//theme:xoxd-savelink.js",
         "//third_party:searxng_searx",
+        "//third_party:vendor_meta",
     ],
     deps = ["//xoxd_search"],
 )
@@ -171,6 +179,7 @@ test_suite(
         ":brand_test",
         ":cache_test",
         ":embed_client_test",
+        ":engines_test",
         ":image_test",
         ":latency_test",
         ":settings_test",
