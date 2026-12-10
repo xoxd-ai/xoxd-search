@@ -978,3 +978,50 @@ def test_one_refresh_per_key_and_a_bounded_backlog():
     assert "a" in ran and "a2" not in ran
     assert rc.refresh(p, slow("a3"))  # the key is free again
     _wait_idle(rc)
+
+
+# --- answers and infoboxes in a row (TIN-9053) ------------------------------------
+
+ENGINES = {"wikipedia", "currency"}
+
+
+def test_only_engine_answers_and_infoboxes_are_kept():
+    rows = cache.serialize_extras(
+        [
+            {"answer": "Your IP is: 192.0.2.1", "engine": "plugin: self_info"},
+            {"answer": "42", "engine": "answerer: random"},
+            {"answer": "1 EUR = 1.1 USD", "engine": "currency", "url": "https://c.test/"},
+            {"answer": "hola", "engine": "wikipedia", "template": "answer/translations.html"},
+            {"answer": "", "engine": "wikipedia"},
+        ],
+        [
+            {"infobox": "MD5", "engine": "wikipedia", "id": "https://w.test/MD5", "engines": {"wikipedia"},
+             "parsed_url": ["https", "w.test"], "urls": [{"title": "w", "url": "https://w.test/"}]},
+            {"infobox": "Box", "engine": "plugin: x"},
+        ],
+        lambda name: name in ENGINES,
+    )
+    assert rows == [
+        {"xoxd_extra": "answer", "engine": "currency", "answer": "1 EUR = 1.1 USD", "answer_url": "https://c.test/"},
+        {"xoxd_extra": "infobox", "data": {"infobox": "MD5", "engine": "wikipedia", "id": "https://w.test/MD5",
+                                           "urls": [{"title": "w", "url": "https://w.test/"}]}},
+    ]
+    json.dumps(rows)
+
+
+def test_extras_never_replay_as_results_and_do_not_count():
+    extras = cache.serialize_extras([{"answer": "1 EUR = 1.1 USD", "engine": "currency"}],
+                                    [{"infobox": "Euro", "engine": "wikipedia", "url": "https://w.test/Euro"}],
+                                    lambda name: name in ENGINES)
+    rows = [{"url": "https://a.test/", "engine": "bing"}] + extras
+    # restore_results, as in images before this change, skips them.
+    assert [r["url"] for _, r in cache.restore_results(rows)] == ["https://a.test/"]
+    assert not cache.replayable(extras)
+    answers, boxes = cache.restore_extras(rows)
+    assert answers == [{"engine": "currency", "answer": "1 EUR = 1.1 USD", "url": None}]
+    assert [b["infobox"] for b in boxes] == ["Euro"]
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    assert rc.store(params(), rows, None)
+    assert db.rows[params().key]["count"] == 1
+    assert rc.lookup(params()).results == rows

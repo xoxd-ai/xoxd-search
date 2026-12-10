@@ -24,7 +24,14 @@ from searx.plugins import Plugin, PluginInfo
 
 from xoxd_search import counters as ctr
 from xoxd_search import migrate, runtime
-from xoxd_search.cache import Fresh, SearchParams, restore_results, serialize_results
+from xoxd_search.cache import (
+    Fresh,
+    SearchParams,
+    restore_extras,
+    restore_results,
+    serialize_extras,
+    serialize_results,
+)
 
 if t.TYPE_CHECKING:
     from searx.extended_types import SXNG_Request
@@ -43,6 +50,45 @@ PER_VISITOR_PLUGINS = frozenset({"oa_doi_rewrite"})
 def per_visitor(search) -> bool:
     """True when the visitor turned on a plugin that rewrites results per visitor."""
     return not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ())
+
+
+def answerer_query(query: str) -> bool:
+    """True when the first word of ``query`` names an answerer (random, avg,
+    max ...). ``Search.search`` asks the answerers before any engine, and a
+    cache hit skips ``Search.search``, so such a query never reads a row: a
+    close row would hide the answerer's answer (TIN-9053)."""
+    import searx.answerers  # pylint: disable=import-outside-toplevel
+
+    words = query.split()
+    return bool(words) and words[0] in searx.answerers.STORAGE
+
+
+def _from_engine(name: str) -> bool:
+    from searx.engines import engines  # pylint: disable=import-outside-toplevel
+
+    return name in engines
+
+
+def snapshot(container) -> list[dict]:
+    """The rows to store for a closed container: its results, then the
+    answers and infoboxes of its engines."""
+    rows = serialize_results(container.get_ordered_results())
+    rows.extend(
+        serialize_extras(getattr(container, "answers", ()), getattr(container, "infoboxes", ()), _from_engine)
+    )
+    return rows
+
+
+def replay_extras(container, rows) -> None:
+    """Put a row's stored answers and infoboxes back on the page."""
+    answers, infoboxes = restore_extras(rows)
+    if answers:
+        from searx.result_types import Answer  # pylint: disable=import-outside-toplevel
+
+        for answer in answers:
+            container.extend(answer["engine"], [Answer(answer=answer["answer"], url=answer["url"])])
+    if infoboxes:
+        container.extend(None, infoboxes)
 
 
 class SXNGPlugin(Plugin):
@@ -88,6 +134,10 @@ class SXNGPlugin(Plugin):
         counter = runtime.client_counter(valkey)
         if counter is not None:
             counter.record(params.query, getattr(request, "remote_addr", None))
+        if answerer_query(params.query):
+            # The answerers answer, or the engines run and store as on a miss.
+            search._pg_cache_hit = False  # pylint: disable=protected-access
+            return True
         if per_visitor(search):
             # Not a lookup, so neither a hit nor a miss. The vector cache and
             # the store stay untouched.
@@ -120,6 +170,13 @@ class SXNGPlugin(Plugin):
                 from searx.engines import engines  # pylint: disable=import-outside-toplevel
                 if any(getattr(engines.get(name), "paging", False) for name, _ in restored):
                     container.paging = True
+                if found.kind == "exact":
+                    # Only the row of this very query: a close query's answer
+                    # (a sum, a conversion) is not this query's answer.
+                    try:
+                        replay_extras(container, found.results)
+                    except Exception as exc:  # pylint: disable=broad-except
+                        self.log.warning("PG cache answer replay error: %s", exc.__class__.__name__)
         except Exception as exc:  # pylint: disable=broad-except
             self.log.warning("PG cache replay error: %s", exc.__class__.__name__)
             restored = []
@@ -153,10 +210,7 @@ class SXNGPlugin(Plugin):
             fresh = Search(search_query)
             container = fresh.search()
             container.close()
-            return Fresh(
-                serialize_results(container.get_ordered_results()),
-                degraded=bool(container.unresponsive_engines),
-            )
+            return Fresh(snapshot(container), degraded=bool(container.unresponsive_engines))
 
         try:
             cache.refresh(params, run, stored_count)
@@ -174,9 +228,20 @@ class SXNGPlugin(Plugin):
         cache = runtime.result_cache()
         if cache is None:
             return None
+        after_close = getattr(search, "after_close", None)
+        if after_close is None:
+            self._store(cache, search)
+        else:
+            # get_ordered_results closes the container. Plugins whose
+            # post_search runs after this one would lose their answers, so the
+            # store waits until every plugin has answered (TIN-9053).
+            after_close.append(lambda: self._store(cache, search))
+        return None
+
+    def _store(self, cache, search: "SearchWithPlugins") -> None:
         params = SearchParams.from_search_query(search.search_query)
         try:
-            results = serialize_results(search.result_container.get_ordered_results())
+            results = snapshot(search.result_container)
             cache.store(
                 params,
                 results,
