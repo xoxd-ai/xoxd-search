@@ -175,13 +175,16 @@ class SXNGPlugin(Plugin):
         if cache is None:
             return True
         params = SearchParams.from_search_query(search.search_query)
+        reason = skip_reason(search)
         # Count this client once among the askers of this exact text; the
-        # typeahead offers a query only after enough distinct clients.
+        # typeahead offers a query only after enough distinct clients. An
+        # onion search is not counted, so its text never reaches another
+        # visitor's suggestions. A per-visitor search still counts: its text
+        # is an ordinary query, only its results are per visitor.
         valkey = searx.valkeydb.client()
         counter = runtime.client_counter(valkey)
-        if counter is not None:
+        if counter is not None and reason != ctr.ONION_SEARCH:
             counter.record(params.query, getattr(request, "remote_addr", None))
-        reason = skip_reason(search)
         if reason is not None:
             # Not a lookup, so neither a hit nor a miss. The vector cache and
             # the store stay untouched. This runs before the answerer check,

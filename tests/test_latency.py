@@ -625,6 +625,64 @@ def test_an_onion_search_is_never_stored_on_the_deferred_path(monkeypatch):
     assert (snap[counters.EXACT_HIT], snap[counters.SEMANTIC_HIT], snap[counters.MISS]) == (0, 0, 0)
 
 
+def test_a_check_before_engines_load_caches_no_empty_set(monkeypatch):
+    # xoxd-search#16 review: without the ``if engines:`` guard a search that
+    # ran before the engines loaded would cache an empty set, and that worker
+    # would then store every onion search.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    plugin = _load_plugin(monkeypatch, rc)
+    names = plugin.pre_search.__globals__["onion_engine_names"]
+    engines = sys.modules["searx.engines"].engines
+    engines.clear()
+    assert names() == frozenset()
+    assert plugin.pre_search.__globals__["_onion_engines"] is None
+    search = _HookedSearch(query="hidden wiki")
+    search.search_query = _onion_query("hidden wiki")()
+    writes = db.statements.count(cache.STORE_SQL)
+    assert plugin.pre_search(None, search) is True
+    plugin.post_search(None, search)
+    search.finish()
+    assert db.statements.count(cache.STORE_SQL) == writes
+    assert rc.counters.snapshot()[counters.ONION_SEARCH] == 1
+
+
+class _Askers:
+    def __init__(self):
+        self.recorded = []
+
+    def record(self, query, client):
+        self.recorded.append((query, client))
+
+
+def test_an_onion_search_is_not_counted_toward_the_typeahead(monkeypatch):
+    # xoxd-search#16 review: the client counter feeds suggestions shown to
+    # every visitor. An onion query is not recorded. A per-visitor search is
+    # recorded as before, because only its results depend on the visitor.
+    from xoxd_search import runtime
+
+    rc = cache.ResultCache(FakeDB(), None, Config())
+    plugin = _load_plugin(monkeypatch, rc)
+    askers = _Askers()
+    monkeypatch.setattr(sys.modules["searx.valkeydb"], "client", lambda: object())
+    monkeypatch.setattr(runtime, "client_counter", lambda valkey: askers)
+    monkeypatch.setattr(rc, "use_valkey", lambda valkey: None)
+    request = type("R", (), {"remote_addr": "203.0.113.9"})()
+
+    onion = _HookedSearch(query="hidden wiki")
+    onion.search_query = _onion_query("hidden wiki")()
+    onion.user_plugins.append("oa_doi_rewrite")
+    assert plugin.pre_search(request, onion) is True
+    assert askers.recorded == []
+
+    visitor = _Search(fail=False, user_plugins=("pg_cache", "oa_doi_rewrite"))
+    visitor.search_query = type("Q", (_Query,), {"query": "doi lookup"})()
+    assert plugin.pre_search(request, visitor) is True
+    plain = _HookedSearch(query="rust async")
+    assert plugin.pre_search(request, plain) is True
+    assert askers.recorded == [("doi lookup", "203.0.113.9"), ("rust async", "203.0.113.9")]
+
+
 def test_search_with_plugins_closes_before_the_deferred_work():
     src = (SEARX / "search" / "__init__.py").read_text()
     tree = ast.parse(src)
