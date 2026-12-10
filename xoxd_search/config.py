@@ -150,6 +150,18 @@ class Config:
     # suggest_neighbour_threshold. Not measured on live queries yet.
     suggest_embed_threshold: float = 0.1
 
+    # Valkey client (searx/valkeydb.py). Valkey is optional: the asker counts,
+    # the query vectors and the typeahead all fail open without it. A node
+    # that dies leaves its Service endpoint for some 40 to 50 seconds, and a
+    # connect to it gets no answer. These bound each connect and each command
+    # so a dead Valkey costs a request about a second, not the client's own
+    # default of 5. After a failed reconnect the process does not dial Valkey
+    # again for valkey_retry_pause seconds, so only one request in that
+    # window pays the timeout.
+    valkey_connect_timeout: float = 1.0
+    valkey_timeout: float = 1.0
+    valkey_retry_pause: float = 5.0
+
     # Two-phase HTML search with SSE progress. Off: slow engines would answer
     # into a closed result container and be lost (see searx/stream.py).
     two_phase_html: bool = False
@@ -236,6 +248,9 @@ class Config:
             suggest_embed_timeout=_float(env, "XOXD_SUGGEST_EMBED_TIMEOUT", cls.suggest_embed_timeout),
             suggest_embed_threshold=_float(env, "XOXD_SUGGEST_EMBED_THRESHOLD", cls.suggest_embed_threshold),
             two_phase_html=_bool(env, "XOXD_TWO_PHASE_HTML", cls.two_phase_html),
+            valkey_connect_timeout=_float(env, "XOXD_VALKEY_CONNECT_TIMEOUT", cls.valkey_connect_timeout),
+            valkey_timeout=_float(env, "XOXD_VALKEY_TIMEOUT", cls.valkey_timeout),
+            valkey_retry_pause=_float(env, "XOXD_VALKEY_RETRY_PAUSE", cls.valkey_retry_pause),
         )
         cfg.validate()
         return cfg
@@ -258,6 +273,13 @@ class Config:
             raise ValueError("XOXD_SUGGEST_EMBED_THRESHOLD must be a cosine distance between 0 and 1")
         if self.suggest_embed_timeout <= 0:
             raise ValueError("XOXD_SUGGEST_EMBED_TIMEOUT must be positive")
+        # 0 or less would mean no timeout in the Valkey client.
+        if self.valkey_connect_timeout <= 0:
+            raise ValueError("XOXD_VALKEY_CONNECT_TIMEOUT must be positive")
+        if self.valkey_timeout <= 0:
+            raise ValueError("XOXD_VALKEY_TIMEOUT must be positive")
+        if self.valkey_retry_pause < 0:
+            raise ValueError("XOXD_VALKEY_RETRY_PAUSE must not be negative")
         if not 0.0 < self.semantic_threshold < 1.0:
             raise ValueError("SEARXNG_PG_SEMANTIC_THRESHOLD must be a cosine distance between 0 and 1")
         if not 0.0 < self.suggest_neighbour_threshold < 1.0:

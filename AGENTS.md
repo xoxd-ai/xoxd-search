@@ -80,6 +80,9 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_SUGGEST_EMBED_THRESHOLD` | Cosine distance under which a cached query is a neighbour in the small space, default 0.1 |
 | `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
 | `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit |
+| `XOXD_VALKEY_CONNECT_TIMEOUT` | Seconds the Valkey client waits to connect, default 1. valkey-py's own default is 5. A timeout counts as "Valkey unavailable" (`searx/valkeydb.py`) |
+| `XOXD_VALKEY_TIMEOUT` | Seconds the Valkey client waits for each reply, default 1 |
+| `XOXD_VALKEY_RETRY_PAUSE` | Seconds after a failed Valkey reconnect in which the process does not dial again, default 5. Callers see no Valkey and fail open |
 | `XOXD_TWO_PHASE_HTML` | `false`, and it stays off: Jess, TIN-8889, "Keep the full wait". The SSE path loses slow-engine results (see `searx/stream.py`) |
 | `XOXD_EMBED_REQUEST_BUDGET` | Seconds a search waits for its vector, default 0: it waits the whole `XOXD_EMBED_TIMEOUT`. Set, a late vector still reaches the stored row |
 | `XOXD_CACHE_STORE_ASYNC` | Store results off the request thread, default `false` |

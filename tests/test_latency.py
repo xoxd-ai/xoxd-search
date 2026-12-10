@@ -696,3 +696,41 @@ def test_search_with_plugins_closes_before_the_deferred_work():
     webapp = (SEARX / "webapp.py").read_text()
     assert "result_container = search_obj.finish()" in webapp
 
+
+
+class _HungValkey:
+    """Valkey that passed its ping, then hung: every command waits out the
+    client's read timeout and raises, as valkey-py does (TIN-9053)."""
+
+    timeout = 0.3
+
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        def command(*args, **kwargs):
+            self.calls.append(name)
+            time.sleep(self.timeout)
+            raise TimeoutError("Timeout reading from socket")
+
+        return command
+
+
+def test_a_search_runs_its_engines_when_valkey_hangs(monkeypatch):
+    # Each Valkey command times out once and fails open. The search goes on
+    # to its lookup and its engines.
+    gw = FakeGateway({"rust async": axis(1)})
+    rc, _ = make(gw)
+    plugin = _load_plugin(monkeypatch, rc)
+    vk = _HungValkey()
+    monkeypatch.setattr(sys.modules["searx.valkeydb"], "client", lambda: vk)
+    search = _Search(fail=False)
+    start = time.monotonic()
+    assert plugin.pre_search(None, search) is True
+    took = time.monotonic() - start
+    assert search._pg_cache_hit is False
+    # The vector read, then the write of the vector the gateway returned. The
+    # asker count needs a client address, which this request has not.
+    assert vk.calls == ["get", "setex"], vk.calls
+    assert len(gw.requests) == 1  # the vector came from the gateway instead
+    assert took < 2 * _HungValkey.timeout + 0.5, took
