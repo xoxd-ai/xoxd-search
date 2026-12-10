@@ -135,8 +135,14 @@ def test_skip_link_and_html_lang():
 
 
 def test_focus_direction_and_phone_layout_rules():
-    for sel in ("#q:focus-visible", "#clear_search:focus-visible", "#send_search:focus-visible"):
-        assert f":root[data-theme='xoxd'] {sel}" in CSS
+    # The ring wraps the whole box, the field and both buttons: the field's own
+    # ring stopped short of the search button.
+    ring = block(CSS, ":root[data-theme='xoxd'] #search_view .search_box:focus-within {")
+    assert "outline: 2px solid var(--color-primary-500);" in ring and "outline-offset: 2px;" in ring
+    assert "outline: none;" in block(CSS, ":root[data-theme='xoxd'] #q:focus-visible {")
+    buttons = block(CSS, ":root[data-theme='xoxd'] #clear_search:focus-visible,")
+    assert "outline: 2px solid var(--color-primary-500);" in buttons
+    assert ":root[data-theme='xoxd'] #send_search:focus-visible {" in CSS
     assert "unicode-bidi: plaintext" in block(CSS, ":root[data-theme='xoxd'] .result h3,")
     phone = block(CSS, "@media screen and (max-width: 600px)")
     # Upstream's "#main_results div#results" carries two ids: ours must too.

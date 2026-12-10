@@ -9,6 +9,7 @@
         "//tests:cache_test",
         "//tests:image_test",
         "//tests:settings_test",
+        "//tests:stage_test",
         "//tests:suggest_test",
         "//tests:theme_test",
         "//tests:vendor_test",

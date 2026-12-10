@@ -227,12 +227,22 @@ button.category-pill {
 }
 
 /* --- focus ------------------------------------------------------------------
- * Upstream's ID rules remove the outline on the box and its two buttons. */
-:root[data-theme='xoxd'] #q:focus-visible,
+ * Upstream's ID rules remove the outline on the box and its two buttons. The
+ * ring goes on the box itself while focus is anywhere in it, so it wraps the
+ * field and both buttons. The field draws no ring of its own: on the field
+ * alone it stopped short of the search button. A focused button also rings
+ * itself, inside the box's ring. */
+:root[data-theme='xoxd'] #search_view .search_box:focus-within {
+	outline: 2px solid var(--color-primary-500);
+	outline-offset: 2px;
+}
+:root[data-theme='xoxd'] #q:focus-visible {
+	outline: none;
+}
 :root[data-theme='xoxd'] #clear_search:focus-visible,
 :root[data-theme='xoxd'] #send_search:focus-visible {
 	outline: 2px solid var(--color-primary-500);
-	outline-offset: 2px;
+	outline-offset: -2px;
 }
 
 /* Skip link: off screen until it takes focus. */
@@ -392,6 +402,33 @@ form.xoxd-busy #send_search::after {
 	font-size: 1.5rem;
 }
 
+/* The footer row on every page: xoxd.ai, the Great Falls Tool Bus and About
+ * (TIN-9053). It replaces upstream's "Powered by SearXNG" row, which is on
+ * the About page now. */
+.xoxd-footer-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.25rem 1.5rem;
+	margin: 0;
+	padding: 0 1rem;
+	list-style: none;
+	font-size: 0.9em;
+}
+
+.xoxd-footer-row a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2rem;
+	color: var(--color-url-font);
+}
+
+.xoxd-searxng-credit {
+	margin: 2rem 0 0;
+	font-size: 0.85rem;
+	color: var(--color-result-url-font);
+}
+
 .xoxd-footer-note {
 	margin: 0.5rem 0 0;
 	font-size: 0.8rem;
@@ -448,6 +485,10 @@ form.xoxd-busy #send_search::after {
 	:root[data-theme='xoxd'] .category-pill {
 		min-height: 44px;
 		padding: 0.5rem 0.9rem;
+	}
+
+	.xoxd-footer-row a {
+		min-height: 44px;
 	}
 }
 

@@ -26,6 +26,7 @@ import xoxd_search.cache as cache_mod  # noqa: E402
 import xoxd_search.clients as clients_mod  # noqa: E402
 import xoxd_search.migrate as migrate_mod  # noqa: E402
 import xoxd_search.runtime as runtime_mod  # noqa: E402
+import xoxd_search.stage as stage_mod  # noqa: E402
 import xoxd_search.suggest as suggest_mod  # noqa: E402
 from xoxd_search.config import Config  # noqa: E402
 from xoxd_search.embed import EmbedClient  # noqa: E402
@@ -141,6 +142,7 @@ def test_overlay_calls_only_defined_xoxd_names():
         "xoxd_search.runtime": runtime_mod,
         "xoxd_search.cache": cache_mod,
         "xoxd_search.suggest": suggest_mod,
+        "xoxd_search.stage": stage_mod,
         "xoxd_search": __import__("xoxd_search"),
     }
     for rel in ("searx/plugins/pg_cache.py", "searx/webapp.py"):

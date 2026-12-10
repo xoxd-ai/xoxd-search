@@ -7,8 +7,38 @@ exports_files([
     "searxng-xoxd.css",
     "xoxd-busy.js",
     "xoxd-savelink.js",
+    "xoxd-stage.css",
+    "xoxd-stage.js",
     "xoxd-suggest.js",
 ])
+
+# The home page stage (TIN-9053): the 1930s Great Falls photo and the Noto
+# Serif Display faces, each beside its credit or licence file.
+filegroup(
+    name = "stage_img",
+    srcs = [
+        "img/NOTICE",
+        "img/great-falls-lewiston-1930s-1280.webp",
+    ],
+)
+
+filegroup(
+    name = "stage_fonts",
+    srcs = glob(["fonts/*.woff2"]) + [
+        "fonts/NOTICE",
+        "fonts/OFL-NotoSerifDisplay.txt",
+    ],
+)
+
+filegroup(
+    name = "stage_files",
+    srcs = [
+        "xoxd-stage.css",
+        "xoxd-stage.js",
+        ":stage_fonts",
+        ":stage_img",
+    ],
+)
 
 genrule(
     name = "xoxd_css",
