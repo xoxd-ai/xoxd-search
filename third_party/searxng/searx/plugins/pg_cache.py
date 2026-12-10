@@ -31,6 +31,19 @@ if t.TYPE_CHECKING:
     from searx.search import SearchWithPlugins
 
 
+# Plugins whose results depend on the visitor's own preferences. The cache key
+# holds no preference, so a search with one of them on neither reads nor stores
+# a row. oa_doi_rewrite is off by default, but a visitor can turn it on and pick
+# any doi_resolver; a stored row would hand that resolver's links to everyone
+# who asks the same or a close query (TIN-9053, xoxd-search#13 review).
+PER_VISITOR_PLUGINS = frozenset({"oa_doi_rewrite"})
+
+
+def per_visitor(search) -> bool:
+    """True when the visitor turned on a plugin that rewrites results per visitor."""
+    return not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ())
+
+
 class SXNGPlugin(Plugin):
     """PostgreSQL result cache with bge-m3 semantic deduplication."""
 
@@ -73,6 +86,10 @@ class SXNGPlugin(Plugin):
         counter = runtime.client_counter(searx.valkeydb.client())
         if counter is not None:
             counter.record(params.query, getattr(request, "remote_addr", None))
+        if per_visitor(search):
+            search._pg_cache_hit = False  # pylint: disable=protected-access
+            search._xoxd_skip_store = True  # pylint: disable=protected-access
+            return True
         try:
             found = cache.lookup(params)
         except Exception as exc:  # pylint: disable=broad-except
@@ -143,6 +160,7 @@ class SXNGPlugin(Plugin):
             getattr(search, "_pg_cache_hit", False)
             or getattr(search, "_xoxd_partial", False)
             or getattr(search, "_xoxd_skip_store", False)
+            or per_visitor(search)
         ):
             return None
         cache = runtime.result_cache()

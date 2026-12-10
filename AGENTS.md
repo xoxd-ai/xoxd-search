@@ -279,6 +279,15 @@ image's default `settings.yml` names neither, and a deploy names each one only
 when it has the keys. `//tests:engines_test` holds both engines and
 `//tests:settings_test` holds the default settings.
 
+A wrong reddit id or secret raises `SearxEngineAccessDeniedException`, so
+SearXNG suspends the engine. A new reddit app needs reddit's approval for API
+access before its keys work.
+
+The image enables the upstream default plugins. `oa_doi_rewrite` is off by
+default but a visitor can turn it on and pick a DOI resolver. The cache key
+holds no preference, so `pg_cache` neither reads nor stores a row for a search
+with that plugin on (`PER_VISITOR_PLUGINS`). `//tests:latency_test` holds it.
+
 ## Cache schema rollout and rollback
 
 0004 adds `time_range` and `engines`, both text with an empty default. The

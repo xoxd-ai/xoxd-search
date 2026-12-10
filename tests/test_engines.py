@@ -24,28 +24,42 @@ ENGINES = ROOT / "third_party/searxng/searx/engines"
 
 
 class _Resp:
-    def __init__(self, body):
+    def __init__(self, body, status_code=200):
         self._body = body
+        self.status_code = status_code
         self.text = json.dumps(body)
 
     def json(self):
         return self._body
 
 
-def _load(monkeypatch, name, posts=None):
-    """Load searx/engines/<name>.py over a stub searx.network, as load_engine does."""
+class _AccessDenied(Exception):
+    """Stands in for searx.exceptions.SearxEngineAccessDeniedException."""
+
+    def __init__(self, suspended_time=None, message="Access denied"):
+        super().__init__(message)
+        self.message = message
+
+
+def _load(monkeypatch, name, posts=None, token=None):
+    """Load searx/engines/<name>.py over stub searx modules, as load_engine does."""
     network = types.ModuleType("searx.network")
     calls = posts if posts is not None else []
 
     def post(url, **kwargs):
         calls.append((url, kwargs))
+        if token is not None:
+            return token(len(calls))
         return _Resp({"access_token": "tok", "expires_in": 86400})
 
     network.post = post
+    exceptions = types.ModuleType("searx.exceptions")
+    exceptions.SearxEngineAccessDeniedException = _AccessDenied
     searx = types.ModuleType("searx")
-    searx.network = network
+    searx.network, searx.exceptions = network, exceptions
     monkeypatch.setitem(sys.modules, "searx", searx)
     monkeypatch.setitem(sys.modules, "searx.network", network)
+    monkeypatch.setitem(sys.modules, "searx.exceptions", exceptions)
     spec = importlib.util.spec_from_file_location(f"engine_{name}_under_test", ENGINES / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -147,3 +161,33 @@ def test_reddit_parses_a_listing(monkeypatch):
     assert results[0]["template"] == "images.html"
     assert results[1]["content"].endswith("...") and len(results[1]["content"]) == 503
     assert mod.response(_Resp({"error": 403})) == []
+
+
+def test_reddit_renews_the_token_a_minute_before_it_expires(monkeypatch):
+    posts = []
+    mod = _load(monkeypatch, "reddit", posts,
+                token=lambda n: _Resp({"access_token": f"tok{n}", "expires_in": 3600}))
+    assert _configure(mod, {"name": "reddit", "client_id": "ID", "client_secret": "SECRET"})
+    now = [1000.0]
+    monkeypatch.setattr(mod.time, "time", lambda: now[0])
+    assert mod.access_token() == "tok1"
+    now[0] += 3600 - 61  # still inside the token's life less the 60 second margin
+    assert mod.access_token() == "tok1" and len(posts) == 1
+    now[0] += 1  # 60 seconds before reddit's expiry: renew
+    assert mod.access_token() == "tok2" and len(posts) == 2
+
+
+@pytest.mark.parametrize(
+    "resp",
+    [
+        _Resp({"message": "Unauthorized", "error": 401}, status_code=401),
+        _Resp({"error": "invalid_grant"}, status_code=200),
+        _Resp(["not", "a", "dict"], status_code=200),
+    ],
+)
+def test_reddit_a_refused_token_suspends_the_engine(monkeypatch, resp):
+    mod = _load(monkeypatch, "reddit", token=lambda n: resp)
+    assert _configure(mod, {"name": "reddit", "client_id": "ID", "client_secret": "WRONG"})
+    with pytest.raises(_AccessDenied, match="reddit token refused"):
+        mod.request("lewiston", {"headers": {}})
+    assert mod._token["value"] == ""  # pylint: disable=protected-access

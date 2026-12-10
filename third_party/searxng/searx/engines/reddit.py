@@ -25,6 +25,7 @@ import time
 from datetime import datetime
 from urllib.parse import urlencode, urljoin, urlparse
 
+from searx.exceptions import SearxEngineAccessDeniedException
 from searx.network import post as http_post
 
 # about
@@ -72,7 +73,14 @@ def access_token():
             data={"grant_type": "client_credentials"},
             headers={"Authorization": f"Basic {basic}", "User-Agent": user_agent},
         )
-        body = resp.json()
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {}
+        if resp.status_code != 200 or not isinstance(body, dict) or not body.get("access_token"):
+            # A wrong id or secret answers 401. Suspend the engine instead of
+            # failing every search with a KeyError.
+            raise SearxEngineAccessDeniedException(message=f"reddit token refused: HTTP {resp.status_code}")
         _token["value"] = body["access_token"]
         _token["expires"] = time.time() + max(int(body.get("expires_in", 3600)) - 60, 60)
         return _token["value"]
