@@ -51,6 +51,17 @@ pytest_test(
 )
 
 pytest_test(
+    name = "valkey_test",
+    size = "small",
+    src = "test_valkey.py",
+    data = ["//third_party:searxng_searx"],
+    deps = [
+        ":fakes",
+        "//xoxd_search",
+    ],
+)
+
+pytest_test(
     name = "engines_test",
     size = "small",
     src = "test_engines.py",
@@ -237,6 +248,7 @@ test_suite(
         ":suggest_test",
         ":theme_test",
         ":ux_test",
+        ":valkey_test",
         ":vendor_test",
         ":version_test",
     ],
