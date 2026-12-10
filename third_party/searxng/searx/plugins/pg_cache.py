@@ -46,24 +46,49 @@ PER_VISITOR_PLUGINS = frozenset({"oa_doi_rewrite"})
 # then hand a blacklisted onion address to a later visitor (TIN-9053).
 ONION_CATEGORY = "onions"
 
+# Names of the loaded engines in the onions category. Engines load before the
+# first search and do not change after, so the set is built once, on the first
+# search that finds engines loaded.
+_onion_engines: frozenset[str] | None = None
 
-def onion_search(search) -> bool:
-    """True when the search sends at least one engine of the onions category."""
+
+def onion_engine_names() -> frozenset[str]:
+    global _onion_engines  # pylint: disable=global-statement
+    if _onion_engines is not None:
+        return _onion_engines
     from searx.engines import engines  # pylint: disable=import-outside-toplevel
 
-    for ref in getattr(search.search_query, "engineref_list", None) or ():
-        engine = engines.get(getattr(ref, "name", None))
-        if engine is not None and ONION_CATEGORY in (getattr(engine, "categories", None) or ()):
-            return True
-    return False
+    names = frozenset(
+        name for name, engine in engines.items() if ONION_CATEGORY in (getattr(engine, "categories", None) or ())
+    )
+    if engines:
+        _onion_engines = names
+    return names
+
+
+def onion_search(search) -> bool:
+    """True when the search sends at least one engine of the onions category.
+    Without an onion engine loaded it reads no engine reference."""
+    names = onion_engine_names()
+    if not names:
+        return False
+    return any(getattr(ref, "name", None) in names for ref in getattr(search.search_query, "engineref_list", None) or ())
+
+
+def skip_reason(search) -> str | None:
+    """The counter a search that neither reads nor stores a row adds, or None
+    when the cache serves it."""
+    if not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ()):
+        return ctr.PER_VISITOR
+    if onion_search(search):
+        return ctr.ONION_SEARCH
+    return None
 
 
 def per_visitor(search) -> bool:
     """True when the visitor turned on a plugin that rewrites results per visitor,
     or the search sends an onion engine."""
-    if not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ()):
-        return True
-    return onion_search(search)
+    return skip_reason(search) is not None
 
 
 class SXNGPlugin(Plugin):
@@ -109,10 +134,11 @@ class SXNGPlugin(Plugin):
         counter = runtime.client_counter(valkey)
         if counter is not None:
             counter.record(params.query, getattr(request, "remote_addr", None))
-        if per_visitor(search):
+        reason = skip_reason(search)
+        if reason is not None:
             # Not a lookup, so neither a hit nor a miss. The vector cache and
             # the store stay untouched.
-            cache.counters.add(ctr.PER_VISITOR)
+            cache.counters.add(reason)
             search._pg_cache_hit = False  # pylint: disable=protected-access
             search._xoxd_skip_store = True  # pylint: disable=protected-access
             return True

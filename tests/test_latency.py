@@ -390,7 +390,9 @@ def test_an_onion_search_neither_reads_nor_stores_a_row(monkeypatch):
     assert plugin.pre_search(None, search) is True
     assert search.result_container.taken == []
     assert len(db.statements) == reads
-    assert rc.counters.snapshot()[counters.PER_VISITOR] == 1
+    snap = rc.counters.snapshot()
+    assert snap[counters.ONION_SEARCH] == 1
+    assert snap[counters.PER_VISITOR] == 0
     plugin.post_search(None, search)
     assert len(db.statements) == reads
     # A search without an onion engine is not held back.
@@ -399,6 +401,24 @@ def test_an_onion_search_neither_reads_nor_stores_a_row(monkeypatch):
     plain.search_query = type("Q", (_Query,), {"engineref_list": [bing_ref]})()
     assert per_visitor(plain) is False
     assert per_visitor(search) is True
+
+
+def test_without_an_onion_engine_no_reference_is_read(monkeypatch):
+    # blahaj#2965 review: the onion check runs on every search. With no onion
+    # engine loaded it returns before it reads the search's engine references.
+    rc = cache.ResultCache(FakeDB(), None, Config())
+    plugin = _load_plugin(monkeypatch, rc)
+    sys.modules["searx.engines"].engines.update({"bing": type("E", (), {"categories": ["general"]})()})
+    onion_search = plugin.pre_search.__globals__["onion_search"]
+
+    class Refs:
+        def __iter__(self):
+            raise AssertionError("read the engine references")
+
+    search = _Search(fail=False)
+    search.search_query = type("Q", (_Query,), {"engineref_list": Refs()})()
+    assert onion_search(search) is False
+    assert plugin.pre_search.__globals__["_onion_engines"] == frozenset()
 
 
 def test_a_replay_error_runs_the_engines_and_rewrites_the_row_once(monkeypatch):
