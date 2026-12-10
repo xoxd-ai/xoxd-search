@@ -70,9 +70,13 @@ class SXNGPlugin(Plugin):
         params = SearchParams.from_search_query(search.search_query)
         # Count this client once among the askers of this exact text; the
         # typeahead offers a query only after enough distinct clients.
-        counter = runtime.client_counter(searx.valkeydb.client())
+        valkey = searx.valkeydb.client()
+        counter = runtime.client_counter(valkey)
         if counter is not None:
             counter.record(params.query, getattr(request, "remote_addr", None))
+        # Query vectors are shared through Valkey, so a repeat on the other
+        # pod needs no embed call. Without Valkey every lookup embeds.
+        cache.use_valkey(valkey)
         try:
             found = cache.lookup(params)
         except Exception as exc:  # pylint: disable=broad-except

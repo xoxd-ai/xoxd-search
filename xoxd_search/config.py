@@ -45,6 +45,17 @@ def _bool(env: t.Mapping[str, str], key: str, default: bool) -> bool:
     raise ValueError(f"{key} must be a boolean, got {raw!r}")
 
 
+def _pool_default(env: t.Mapping[str, str]) -> int:
+    """One connection per request thread: GRANIAN_BLOCKING_THREADS when it is
+    a positive number, else 5. A search then never waits for a connection
+    another request thread holds."""
+    try:
+        threads = int(env.get("GRANIAN_BLOCKING_THREADS", "").strip())
+    except ValueError:
+        return Config.pg_pool_max
+    return threads if threads > 0 else Config.pg_pool_max
+
+
 @dataclasses.dataclass(frozen=True)
 class Config:
     """Settings of the cache, the embedding client and the suggest endpoint."""
@@ -56,7 +67,8 @@ class Config:
     # smaller than the threads makes busy searches wait pg_pool_timeout and
     # then fail open. The database sees replicas times workers times pg_pool_max
     # connections at most, which must stay under its max_connections. See
-    # "PG pool sizing" in AGENTS.md.
+    # "PG pool sizing" in AGENTS.md. Unset, from_env takes
+    # GRANIAN_BLOCKING_THREADS when it is set, else 5.
     pg_pool_max: int = 5
     # Seconds a caller waits for a free pool connection. Past it the cache
     # fails open: the search runs its engines, the suggest source is empty.
@@ -81,6 +93,18 @@ class Config:
     # Background embeds and stores waiting or running. Past it a search skips
     # its embed, or its store, rather than queue behind a slow backend.
     background_backlog: int = 32
+    # Embed calls one process holds in flight. The searxng-cache caller row
+    # allows 1 (Jess, December 10 2026, TIN-9053: "Keep caps, fix the
+    # client"). A call past it is skipped at once.
+    embed_max_inflight: int = 1
+    # The longest Retry-After the client honours on a 429 or 503, in seconds.
+    embed_retry_after_max: float = 30.0
+    # Seconds Valkey keeps a query vector, keyed by a hash of the model and
+    # the query text, so a repeat on either pod needs no embed call. 0: off.
+    embed_vector_ttl: int = 900
+
+    # Seconds between the cache counter lines in the log. 0: no line.
+    counter_interval: float = 300.0
 
     # Store the results after the response, off the request thread.
     cache_store_async: bool = False
@@ -169,7 +193,7 @@ class Config:
         env = os.environ if env is None else env
         cfg = cls(
             pg_url=env.get("SEARXNG_PG_CACHE_URL", "").strip(),
-            pg_pool_max=_int(env, "XOXD_PG_POOL_MAX", cls.pg_pool_max),
+            pg_pool_max=_int(env, "XOXD_PG_POOL_MAX", _pool_default(env)),
             pg_pool_timeout=_float(env, "XOXD_PG_POOL_TIMEOUT", cls.pg_pool_timeout),
             embed_url=env.get("XOXD_EMBED_URL", "").strip(),
             embed_model=env.get("XOXD_EMBED_MODEL", "").strip() or EMBED_MODEL,
@@ -180,6 +204,10 @@ class Config:
             embed_timeout=_float(env, "XOXD_EMBED_TIMEOUT", cls.embed_timeout),
             embed_request_budget=_float(env, "XOXD_EMBED_REQUEST_BUDGET", cls.embed_request_budget),
             background_backlog=_int(env, "XOXD_BACKGROUND_BACKLOG", cls.background_backlog),
+            embed_max_inflight=_int(env, "XOXD_EMBED_MAX_INFLIGHT", cls.embed_max_inflight),
+            embed_retry_after_max=_float(env, "XOXD_EMBED_RETRY_AFTER_MAX", cls.embed_retry_after_max),
+            embed_vector_ttl=_int(env, "XOXD_EMBED_VECTOR_TTL", cls.embed_vector_ttl),
+            counter_interval=_float(env, "XOXD_COUNTER_INTERVAL", cls.counter_interval),
             cache_store_async=_bool(env, "XOXD_CACHE_STORE_ASYNC", cls.cache_store_async),
             search_deadline=_float(env, "XOXD_SEARCH_DEADLINE", cls.search_deadline),
             refresh_ahead_share=_float(env, "XOXD_REFRESH_AHEAD_SHARE", cls.refresh_ahead_share),
@@ -242,6 +270,12 @@ class Config:
             raise ValueError("XOXD_EMBED_REQUEST_BUDGET and XOXD_SEARCH_DEADLINE must not be negative")
         if not 0 <= self.refresh_ahead_share < 1:
             raise ValueError("XOXD_REFRESH_AHEAD_SHARE must be at least 0 and under 1")
+        if self.embed_max_inflight < 1:
+            raise ValueError("XOXD_EMBED_MAX_INFLIGHT must be positive")
+        if self.embed_retry_after_max <= 0:
+            raise ValueError("XOXD_EMBED_RETRY_AFTER_MAX must be positive")
+        if self.embed_vector_ttl < 0 or self.counter_interval < 0:
+            raise ValueError("XOXD_EMBED_VECTOR_TTL and XOXD_COUNTER_INTERVAL must not be negative")
         if self.background_backlog < 1:
             raise ValueError("XOXD_BACKGROUND_BACKLOG must be positive")
         if self.embed_url and not self.embed_url.startswith(("https://", "http://")):

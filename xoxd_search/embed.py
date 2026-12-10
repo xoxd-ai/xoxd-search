@@ -9,10 +9,19 @@ a field of the vector space. Its caller row is ``searxng-cache``.
 
 A failure returns ``None``. The cache then answers exact hits only, and the
 suggest endpoint drops its neighbour source.
+
+The caller row allows 1 request in flight and 120 a minute (Jess, December 10
+2026, TIN-9053: "Keep caps, fix the client"). The client so holds at most
+``embed_max_inflight`` calls per process, default 1, and a call past it is
+skipped at once instead of drawing a 429. Callers asking for the same text
+while it is in flight share that one call. A 429 or 503 with ``Retry-After``
+stops calls for that long, at most ``embed_retry_after_max`` seconds. A 429 is
+a rate refusal, not an outage, so it never counts toward the failure pause.
 """
 
 from __future__ import annotations
 
+import email.utils
 import json
 import logging
 import ipaddress
@@ -40,6 +49,53 @@ Transport = t.Callable[[str, bytes, dict[str, str], float], bytes]
 
 class EmbedError(RuntimeError):
     pass
+
+
+class GatewayRefused(EmbedError):
+    """A 429 or 503 from the gateway, with its ``Retry-After`` in seconds or
+    ``None`` when the reply carried none or an unreadable one."""
+
+    def __init__(self, status: int, retry_after: float | None):
+        super().__init__(f"gateway answered {status}")
+        self.status = status
+        self.retry_after = retry_after
+
+
+def parse_retry_after(value: str | None, now: t.Callable[[], float] = time.time) -> float | None:
+    """``Retry-After`` as seconds from now: delta seconds or an HTTP date.
+    ``None`` when absent or unreadable; a date in the past is 0."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if value.isdigit():
+        return float(value)
+    try:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when is None or when.tzinfo is None:
+        return None
+    return max(0.0, when.timestamp() - now())
+
+
+# Why ``embed_result`` gave no vector.
+SKIP_OFF = "off"
+SKIP_REFUSED = "refused"  # inside a Retry-After window, or this call drew a 429
+SKIP_INFLIGHT = "inflight"  # every in-flight slot was taken
+SKIP_PAUSED = "paused"  # the failure pause or a missing caller key
+SKIP_FAILED = "failed"  # the call failed or timed out
+
+
+class _Call:
+    """One call in flight, shared by every caller asking for the same text."""
+
+    def __init__(self, started: float) -> None:
+        self.started = started
+        self.done = threading.Event()
+        self.vec: list[float] | None = None
+        self.reason: str | None = SKIP_FAILED
 
 
 class _Watchdog:
@@ -307,6 +363,8 @@ def _https_transport(ca_file: str, server_name: str) -> Transport:
             raise TimeoutError("embed deadline passed")
         if resp.status != 200 or resp.will_close:
             _drop(parts)
+        if resp.status in (429, 503):
+            raise GatewayRefused(resp.status, parse_retry_after(resp.getheader("Retry-After")))
         if resp.status != 200:
             raise EmbedError(f"gateway answered {resp.status}")
         return data
@@ -337,10 +395,17 @@ def vector_literal(vec: t.Sequence[float]) -> str:
 class EmbedClient:
     """One embedding per call. A missing caller key, or ``PAUSE_AFTER`` failures
     in a row, turn the client off for ``RETRY_AFTER`` seconds, so a pod without
-    its key or its gateway does not try (and log) on every search."""
+    its key or its gateway does not try (and log) on every search.
+
+    A 429 or 503 sets a refusal window of its ``Retry-After``, or
+    ``REFUSAL_PAUSE`` seconds without one, capped at ``embed_retry_after_max``.
+    A 429 does not count as a failure; a 503 still does."""
 
     RETRY_AFTER = 60.0
     PAUSE_AFTER = 3
+    REFUSAL_PAUSE = 1.0
+    # Seconds past the leader's deadline a caller sharing its call waits.
+    FOLLOW_MARGIN = 0.05
 
     def __init__(
         self,
@@ -356,7 +421,10 @@ class EmbedClient:
         self._clock = clock
         self._token: str | None = None
         self._off_until = 0.0
+        self._refused_until = 0.0
         self._failures = 0
+        # Calls in flight, by text. Their count never passes embed_max_inflight.
+        self._inflight: dict[str, _Call] = {}
         # Searches and suggests embed from many threads at once.
         self._state = threading.Lock()
 
@@ -389,25 +457,79 @@ class EmbedClient:
                 return
         log.info("embedding failed: %s", reason)
 
+    def _refused(self, exc: GatewayRefused) -> None:
+        wait = self.REFUSAL_PAUSE if exc.retry_after is None else exc.retry_after
+        wait = min(max(wait, 0.0), self.cfg.embed_retry_after_max)
+        with self._state:
+            self._refused_until = max(self._refused_until, self._clock() + wait)
+        log.debug("gateway answered %d; embeds wait %.1f seconds", exc.status, wait)
+
     @property
     def paused(self) -> bool:
         with self._state:
             return self._clock() < self._off_until
 
+    @property
+    def refused(self) -> bool:
+        """Inside a ``Retry-After`` window."""
+        with self._state:
+            return self._clock() < self._refused_until
+
     def embed(self, text: str) -> list[float] | None:
-        if not self.cfg.embedding_enabled or self.paused:
-            return None
-        started = self._clock()
+        return self.embed_result(text)[0]
+
+    def embed_result(self, text: str) -> tuple[list[float] | None, str | None]:
+        """The vector and ``None``, or ``None`` and why (a ``SKIP_`` value).
+
+        Nothing here waits for a slot: past ``embed_max_inflight`` the answer
+        is ``SKIP_INFLIGHT`` at once. A caller whose text is already in flight
+        waits for that call, which its own deadline bounds."""
+        if not self.cfg.embedding_enabled:
+            return None, SKIP_OFF
         text = normalize_query(text)
         if not text:
-            return None
+            return None, SKIP_OFF
+        with self._state:
+            now = self._clock()
+            if now < self._off_until:
+                return None, SKIP_PAUSED
+            if now < self._refused_until:
+                return None, SKIP_REFUSED
+            call = self._inflight.get(text)
+            leader = call is None
+            if leader:
+                if len(self._inflight) >= self.cfg.embed_max_inflight:
+                    return None, SKIP_INFLIGHT
+                call = _Call(now)
+                self._inflight[text] = call
+        assert call is not None
+        if not leader:
+            # Wait no longer than the leader's own deadline, so a shared call
+            # never hands over a vector its deadline should have cut.
+            left = call.started + self.cfg.embed_timeout - self._clock()
+            if not call.done.wait(max(left, 0.0) + self.FOLLOW_MARGIN):
+                return None, SKIP_FAILED
+            return call.vec, call.reason
+        vec: list[float] | None = None
+        reason: str | None = SKIP_FAILED
+        try:
+            vec, reason = self._call(text)
+        finally:
+            call.vec, call.reason = vec, reason
+            with self._state:
+                self._inflight.pop(text, None)
+            call.done.set()
+        return vec, reason
+
+    def _call(self, text: str) -> tuple[list[float] | None, str | None]:
+        started = self._clock()
         body = json.dumps({"model": self.cfg.embed_model, "input": [self.prefix + text]}).encode()
         headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
         try:
             token = self._bearer()
         except OSError as exc:
             self._pause(f"caller key unreadable ({exc.__class__.__name__})")
-            return None
+            return None, SKIP_PAUSED
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
@@ -421,6 +543,12 @@ class EmbedClient:
             if len(data) != 1:
                 raise EmbedError(f"reply carries {len(data)} vectors, expected 1")
             vec = check_vector(data[0]["embedding"], self.cfg.embed_dimensions)
+        except GatewayRefused as exc:
+            self._refused(exc)
+            if exc.status == 429:
+                return None, SKIP_REFUSED
+            self._failed(str(exc))
+            return None, SKIP_FAILED
         except (
             urllib.error.URLError,
             http.client.HTTPException,
@@ -432,7 +560,7 @@ class EmbedClient:
             EmbedError,
         ) as exc:
             self._failed(str(exc) if isinstance(exc, EmbedError) else exc.__class__.__name__)
-            return None
+            return None, SKIP_FAILED
         with self._state:
             self._failures = 0
-        return vec
+        return vec, None

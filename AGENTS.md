@@ -67,7 +67,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | Variable | Meaning |
 |---|---|
 | `SEARXNG_PG_CACHE_URL` | The cache database. Unset: cache and cached suggestions are off |
-| `XOXD_PG_POOL_MAX` | Connections one process may hold, default 5. Size it with the worker threads: see "PG pool sizing" |
+| `XOXD_PG_POOL_MAX` | Connections one process may hold. Unset: `GRANIAN_BLOCKING_THREADS` when that is set, else 5. See "PG pool sizing" |
 | `XOXD_PG_POOL_TIMEOUT` | Seconds a request waits for a pool connection, default 0.5. Past it the cache fails open: the search runs its engines and stores nothing |
 | `XOXD_EMBED_URL` | `https://models-xoxd.models.svc.cluster.local:443/v1/embeddings`, dialled with TLS server name `models.xoxd.ai` (`XOXD_EMBED_TLS_SERVER_NAME`) |
 | `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
@@ -85,6 +85,10 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_CACHE_STORE_ASYNC` | Store results off the request thread, default `false` |
 | `XOXD_SEARCH_DEADLINE` | Seconds from search start, cache lookup included, after which the page answers with the engines that answered. Default 0: off, and it stays 0 under "Keep the full wait". Late engines are dropped, as on an engine timeout |
 | `XOXD_BACKGROUND_BACKLOG` | Background embeds or stores held per process, default 32. Past it the work is skipped |
+| `XOXD_EMBED_MAX_INFLIGHT` | Embed calls one process holds in flight, default 1, the caller row's cap. See "Embed client under the caps" |
+| `XOXD_EMBED_RETRY_AFTER_MAX` | The longest `Retry-After` honoured on a 429 or 503, default 30 seconds |
+| `XOXD_EMBED_VECTOR_TTL` | Seconds Valkey keeps a query vector, default 900. 0: off |
+| `XOXD_COUNTER_INTERVAL` | Seconds between cache counter lines in the log, default 300. 0: no line |
 | `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
@@ -102,9 +106,11 @@ refresh) draw from the same pool. A thread that finds no free connection
 waits `XOXD_PG_POOL_TIMEOUT` and then fails open: the search runs its engines
 and stores nothing.
 
-With the image's 16 blocking threads and the default pool of 5, 11 searches
-can wait at once. The pool logs a warning at start when `XOXD_PG_POOL_MAX` is
-under `GRANIAN_BLOCKING_THREADS` (`runtime.pool_sizing_note`).
+Unset, `XOXD_PG_POOL_MAX` takes `GRANIAN_BLOCKING_THREADS`, 16 in the image,
+so no search waits for a connection another request thread holds (TIN-9053).
+The pool opens one connection and grows only under load. The pool logs a
+warning at start when `XOXD_PG_POOL_MAX` is under `GRANIAN_BLOCKING_THREADS`
+(`runtime.pool_sizing_note`).
 
 The database sees at most replicas times `GRANIAN_WORKERS` times `XOXD_PG_POOL_MAX`
 connections from the search pods. The cache jobs and the superuser reserve
@@ -113,15 +119,16 @@ Deployment next to any `GRANIAN_BLOCKING_THREADS` override:
 
 | Replicas | Workers | Pool | Connections |
 |---|---|---|---|
-| 2 | 2 | 5 (default) | 20 |
-| 2 | 2 | 16 | 64 |
+| 2 | 2 | 5 | 20 |
+| 2 | 2 | 16, the default under the image | 64 |
 | 8, the HPA default maximum | 2 | 5 | 80 |
 | 8, the HPA default maximum | 2 | 16 | 256 |
 
 The blahaj `postgresql-cache` module sets `max_connections = 100`. Not
 verified for the live CNPG cluster. At 100, a pool of 16 fits two replicas
-and not eight, the blahaj HPA default maximum, so raising it needs a cap on replicas or a pooler.
-The default stays 5 until that is decided.
+and not eight, the blahaj HPA default maximum. The honey deploy runs 2
+replicas with the HPA off. Turning the HPA on needs `XOXD_PG_POOL_MAX` set
+lower, a cap on replicas or a pooler.
 
 The embed call has one deadline, `XOXD_EMBED_TIMEOUT` (default 0.8 seconds),
 for DNS, connect, TLS, send and read together. A watchdog timer shuts the
@@ -132,6 +139,33 @@ until the deadline. A lookup that outlives the call ends on that thread,
 bounded by the resolver's own timeout. Each thread keeps one keep-alive
 connection to the switch and sends `Host: models.xoxd.ai`
 (`XOXD_EMBED_TLS_SERVER_NAME`).
+
+### Embed client under the caps
+
+The `searxng-cache` caller row allows 1 request in flight and 120 a minute.
+Jess, December 10 2026, TIN-9053: "Keep caps, fix the client". The row is
+shared by searches and the typeahead.
+
+- Each process holds at most `XOXD_EMBED_MAX_INFLIGHT` calls. A call past it
+  gets no vector at once and never reaches the gateway. A caller whose text
+  is in flight shares that call and waits no longer than its deadline.
+- A 429 or 503 stops calls for its `Retry-After`, 1 second without one, at
+  most `XOXD_EMBED_RETRY_AFTER_MAX`. A 429 never counts toward the failure
+  pause. A 503 still does.
+- Two workers on each of two pods still make four processes. Four calls can
+  so meet the gateway's one slot, and the refused ones wait out their
+  `Retry-After`.
+- A query vector is kept in Valkey under `xoxd:qvec:v1:` and a sha256 of the
+  model and the normalised text, as float16, for `XOXD_EMBED_VECTOR_TTL`.
+  Every Valkey error fails open. The rows in PostgreSQL already keep each
+  stored query's text and vector for up to 24 hours. The Valkey key also
+  covers searches whose results were not stored, so it widens what is kept
+  by vectors of those queries for 15 minutes. A vector can be partly
+  inverted to its text.
+- `xoxd_search/counters.py` counts exact hits, semantic hits, misses, the
+  reason a miss had no semantic lookup, dropped stores and Valkey vector
+  hits. Each process logs one `cache counters` line per
+  `XOXD_COUNTER_INTERVAL`, counts only.
 
 `xoxd_search/brand.py` holds Jess's wording from TIN-8889 `edc04c4a`: the name
 "Great Falls Metasearch" with the credit "courtesy of xoxd.ai", no motto, the
