@@ -1,5 +1,6 @@
-// search.xoxd.ai home page stage (TIN-9053): the phonetic line, the translate
-// control and the heron of the sign-in theme, xoxd-ai/xoxd.ai 05800d19
+// search.xoxd.ai home page stage (TIN-9053): the rotating photo set, the tool
+// plate, the phonetic line, the translate control and the heron of the
+// sign-in theme, xoxd-ai/xoxd.ai 05800d19
 // keycloak/themes/xoxd/login/resources/js/xoxd.js, ported here. They in turn
 // port PhoneticLine.svelte (xoxd.ai#175), TranslateControl.svelte
 // (xoxd.ai#182) and HeronFlight.svelte. The photo, the mist, the name and the
@@ -11,9 +12,15 @@
 // preference cookie and reloads, so the interface language changes on every
 // page. It offers only the six languages the deploy's SearXNG has as interface
 // locales. The script asks the server nothing.
+//
+// The photo set is the sign-in's SLIDES, in its order, every file served from
+// this image beside the stylesheet (theme/img/NOTICE). The page opens on the
+// falls, which the markup paints with scripts off too. Each other picture is
+// fetched only when it is next, so a page that never turns loads one picture.
 (() => {
   "use strict";
 
+  const SLIDE_SECONDS = 14;
   const PHONETIC_DWELL_MS = 7300;
   const TRANSLATE_CYCLE_MS = 3200;
   // HeronFlight.svelte: once after the page settles, then every five minutes.
@@ -44,6 +51,10 @@
   // translate control draws it.
   const ICON_LANGUAGES =
     '<svg class="xoxd-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>';
+
+  // The pictures sit in img/ beside this script, as they sit beside the
+  // stylesheet.
+  const BASE = document.currentScript ? new URL("img/", document.currentScript.src).href : "";
 
   const block = document.getElementById("xoxd-stage-data");
   if (!block) return;
@@ -77,6 +88,98 @@
     if (paused) svg.pauseAnimations();
     else svg.unpauseAnimations();
   };
+
+  // ---- The rotating photo set (the sign-in's SLIDES and show()). A slide
+  // fades in over 2.4 seconds and drifts while it shows (xoxd-stage.css).
+  // The credit under the form changes with it. Nothing turns while paused,
+  // under reduced motion or in a hidden tab, and nothing more is fetched.
+  function buildSlides() {
+    const stage = document.querySelector(".xoxd-stage");
+    const photo = stage && stage.querySelector(".xoxd-stage__photo");
+    const credit = document.querySelector(".xoxd-photo-credit");
+    const list = DATA.slides || [];
+    if (!stage || !photo || !credit || !BASE || list.length < 2) return;
+    const first = Math.min(Math.max(0, DATA.first || 0), list.length - 1);
+    const narrow = media("(max-width: 48rem)").matches;
+    const before = stage.querySelector(".xoxd-stage__plate") || photo.nextSibling;
+    const nodes = list.map((slide, i) => {
+      if (i === first) {
+        photo.classList.add("xoxd-slide", "is-active");
+        photo.setAttribute("data-ready", "true");
+        return photo;
+      }
+      const node = el("div", "xoxd-slide");
+      stage.insertBefore(node, before);
+      return node;
+    });
+
+    // Fetch a picture and paint it on its slide once it has decoded.
+    function prepare(i) {
+      const node = nodes[i];
+      if (node.hasAttribute("data-ready") || node.hasAttribute("data-loading")) return;
+      node.setAttribute("data-loading", "true");
+      const url = BASE + encodeURIComponent(narrow ? list[i].narrow : list[i].wide);
+      const img = new Image();
+      const done = () => {
+        node.style.backgroundImage = `url("${url}")`;
+        node.removeAttribute("data-loading");
+        node.setAttribute("data-ready", "true");
+      };
+      img.src = url;
+      if (img.decode) img.decode().then(done, () => node.removeAttribute("data-loading"));
+      else img.onload = done;
+    }
+
+    function link(href, text) {
+      const a = el("a", "", text);
+      a.href = href;
+      a.rel = "noopener";
+      return a;
+    }
+
+    // "Photo by {0} on {1}", each placeholder a link (Unsplash guidelines).
+    function show(i) {
+      nodes.forEach((node, n) => node.classList.toggle("is-active", n === i));
+      const slide = list[i];
+      credit.textContent = "";
+      if (slide.credit) {
+        credit.textContent = slide.credit;
+        return;
+      }
+      (DATA.photo || "{0}, {1}").split(/(\{[01]\})/).forEach((part) => {
+        if (part === "{0}") credit.appendChild(link(slide.profile, slide.by));
+        else if (part === "{1}") credit.appendChild(link(DATA.unsplash, "Unsplash"));
+        else if (part) credit.appendChild(document.createTextNode(part));
+      });
+    }
+
+    let index = first;
+    const next = () => (index + 1) % list.length;
+    // The next picture is fetched once the page has loaded and something may
+    // turn, one interval ahead of its turn.
+    const ahead = () => {
+      if (!still()) prepare(next());
+    };
+    if (document.readyState === "complete") ahead();
+    else window.addEventListener("load", ahead);
+    window.setInterval(() => {
+      if (still()) return;
+      const n = next();
+      if (!nodes[n].hasAttribute("data-ready")) return prepare(n);
+      index = n;
+      show(index);
+      prepare(next());
+    }, SLIDE_SECONDS * 1000);
+  }
+
+  // ---- The tool plate is decoration: it loads after the page has.
+  function startPlate() {
+    const stage = document.querySelector(".xoxd-stage");
+    if (!stage) return;
+    const set = () => stage.setAttribute("data-plate", "true");
+    if (document.readyState === "complete") set();
+    else window.addEventListener("load", set);
+  }
 
   // ---- The phonetic line: how a speaker of each language says the name, in
   // IPA. The page's own language leads and stays alone under reduced motion.
@@ -346,6 +449,8 @@
   }
 
   function start() {
+    buildSlides();
+    startPlate();
     buildPhonetic();
     buildTranslate();
     startHeron();

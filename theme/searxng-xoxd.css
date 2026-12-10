@@ -333,6 +333,8 @@ form.xoxd-busy #send_search::after {
  * The line above the results that names engines that did not answer. */
 .xoxd-engines-notice {
 	flex: 1 0 100%;
+	box-sizing: border-box;
+	max-width: 100%;
 	margin: 0 0 1rem;
 	padding: 0.5rem 0.75rem;
 	border: var(--default-border-width, 1px) solid var(--color-result-border);
@@ -383,11 +385,24 @@ form.xoxd-busy #send_search::after {
 	color: var(--color-result-url-font);
 }
 
+/* The result page header (TIN-9053). Upstream gives the logo a 3rem grid
+ * column for its small SVG. The name is wider than that, so it spilled over
+ * the search box at every width and off the left edge on phones. The column
+ * now takes the name's own width, on one line, with the credit under it. */
 :root[data-theme='xoxd'] #search_logo {
 	flex-direction: column;
-	text-align: center;
+	align-items: flex-start;
+	justify-content: center;
+	min-height: 44px;
+	margin-inline-end: 12px;
+	text-align: start;
 	line-height: 1.1;
 	text-decoration: none;
+}
+
+:root[data-theme='xoxd'] #search_logo .xoxd-wordmark,
+:root[data-theme='xoxd'] #search_logo .xoxd-credit {
+	white-space: nowrap;
 }
 
 :root[data-theme='xoxd'] #search_logo .xoxd-wordmark {
@@ -396,6 +411,80 @@ form.xoxd-busy #send_search::after {
 
 :root[data-theme='xoxd'] #search_logo .xoxd-credit {
 	font-size: 0.7rem;
+}
+
+:root[data-theme='xoxd'] #search_header {
+	grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* "Center alignment", the deploy's setting: upstream centres the box in a
+ * page-wide grid from 79.75em, with the 3rem logo column just before it.
+ * From 94em the name takes that column and the margin before it, set
+ * against the box, so the box stays where upstream puts it, over the
+ * results. Under 94em that margin is narrower than the name, so the name and
+ * the box are centred together and the box moves right by the difference. */
+@media screen and (min-width: 94em) {
+	:root[data-theme='xoxd'].center-alignment-yes #main_results #search_header {
+		grid-template-areas: 'logo logo search' 'na spacer categories';
+	}
+
+	:root[data-theme='xoxd'].center-alignment-yes #search_logo {
+		justify-self: end;
+		align-items: flex-end;
+		text-align: end;
+	}
+}
+
+@media screen and (min-width: 79.75em) and (max-width: 93.99em) {
+	:root[data-theme='xoxd'].center-alignment-yes #main_results #search_header {
+		grid-template-columns: auto minmax(0, var(--center-page-width));
+		grid-template-areas: 'logo search' 'spacer categories';
+		justify-content: center;
+	}
+}
+
+/* Phones: the name and the credit take a row of their own, level with About
+ * and Preferences, and the search box gets the full width under them. The
+ * About icon no longer sits on the clear and search buttons. */
+@media screen and (max-width: 50em) {
+	:root[data-theme='xoxd'] #search_header {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas: 'logo' 'search' 'categories';
+	}
+
+	:root[data-theme='xoxd'] #search_logo {
+		min-height: 44px;
+		margin: 0;
+		padding: 0.25rem 0 0;
+		padding-inline: 10px 7.5rem;
+	}
+
+	:root[data-theme='xoxd'] body.results_endpoint #links_on_top {
+		top: 0.25rem;
+	}
+
+	:root[data-theme='xoxd'] body.results_endpoint #search_view {
+		padding: 0.25rem 10px 0;
+	}
+
+	/* The category strip scrolls inside its own row, so the page does not. */
+	:root[data-theme='xoxd'] #search_header .search_categories {
+		box-sizing: border-box;
+		min-width: 0;
+		overflow-x: auto;
+		padding-inline: 10px;
+	}
+
+	:root[data-theme='xoxd'] .search_filters {
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		padding-inline: 10px;
+	}
+
+	:root[data-theme='xoxd'] .search_filters select {
+		min-height: 44px;
+		max-width: 100%;
+	}
 }
 
 .page_with_header .xoxd-wordmark {
@@ -410,8 +499,9 @@ form.xoxd-busy #send_search::after {
 	flex-wrap: wrap;
 	justify-content: center;
 	gap: 0.25rem 1.5rem;
-	margin: 0;
-	padding: 0 1rem;
+	margin: 2rem 0 0;
+	padding: 0.75rem 1rem 0;
+	border-top: var(--default-border-width, 1px) solid var(--color-footer-border);
 	list-style: none;
 	font-size: 0.9em;
 }
@@ -444,6 +534,8 @@ form.xoxd-busy #send_search::after {
 	}
 
 	:root[data-theme='xoxd'] #main_results div#results:not(.only_template_images) #sidebar > * {
+		box-sizing: border-box;
+		max-width: calc(100% - 1rem);
 		margin-left: 0.5rem;
 		margin-right: 0.5rem;
 	}
@@ -483,6 +575,21 @@ form.xoxd-busy #send_search::after {
 	}
 
 	.xoxd-footer-row a {
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	:root[data-theme='xoxd'] .category-pill {
+		min-width: 44px;
+	}
+
+	.xoxd-save-link-row input {
+		flex: 1 1 100%;
+	}
+
+	.xoxd-save-link-row input,
+	.xoxd-save-link-row button {
 		min-height: 44px;
 	}
 }

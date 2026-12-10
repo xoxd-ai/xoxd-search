@@ -384,3 +384,48 @@ def test_docs_say_what_auto_does():
     assert "maps `auto` to the browser's `Accept-Language` tag" in agents
     assert "a Somali query from an `en-US` browser still runs as `en-US`" in agents
     assert "the settings page shows `auto` selected too" in agents
+
+
+# --- the result page header (TIN-9053) -------------------------------------------
+
+
+def test_header_name_has_its_own_column_and_never_meets_the_box():
+    search = (TEMPLATES / "search.html").read_text()
+    logo = search[search.index('<a id="search_logo"') : search.index("</a>", search.index('<a id="search_logo"'))]
+    assert '<span class="xoxd-wordmark">{{ xoxd_brand.DISPLAY_NAME }}</span>' in logo
+    assert '<span class="xoxd-credit">{{ xoxd_brand.CREDIT }}</span>' in logo
+    # Upstream's 3rem logo column squeezed the name over the search box. The
+    # column takes the name's width, on one line, with a gap before the box.
+    cols = block(CSS, ":root[data-theme='xoxd'] #search_header {")
+    assert "grid-template-columns: auto minmax(0, 1fr);" in cols
+    # The deploy centres the page: the name takes the margin before the box.
+    centred = block(CSS, "@media screen and (min-width: 94em) {")
+    assert "grid-template-areas: 'logo logo search' 'na spacer categories';" in centred
+    assert "justify-self: end;" in block(centred, ":root[data-theme='xoxd'].center-alignment-yes #search_logo {")
+    narrower = block(CSS, "@media screen and (min-width: 79.75em) and (max-width: 93.99em) {")
+    assert "grid-template-columns: auto minmax(0, var(--center-page-width));" in narrower
+    assert "white-space: nowrap;" in block(CSS, ":root[data-theme='xoxd'] #search_logo .xoxd-wordmark,")
+    logo_rule = block(CSS, ":root[data-theme='xoxd'] #search_logo {")
+    assert "margin-inline-end: 12px;" in logo_rule and "min-height: 44px;" in logo_rule
+    # Phones: the name has a row of its own beside About and Preferences, and
+    # the box has the full width under it.
+    phone = block(CSS, "@media screen and (max-width: 50em)")
+    assert "grid-template-areas: 'logo' 'search' 'categories';" in phone
+    assert "padding-inline: 10px 7.5rem;" in block(phone, ":root[data-theme='xoxd'] #search_logo {")
+    assert "top: 0.25rem;" in block(phone, ":root[data-theme='xoxd'] body.results_endpoint #links_on_top {")
+    assert "min-height: 44px;" in block(phone, ":root[data-theme='xoxd'] .search_filters select {")
+    assert "flex-wrap: wrap;" in block(phone, ":root[data-theme='xoxd'] .search_filters {")
+    assert "overflow-x: auto;" in block(phone, ":root[data-theme='xoxd'] #search_header .search_categories {")
+
+
+def test_cheap_layout_faults_from_the_audit_stay_fixed():
+    # The engines notice no longer widens the image page.
+    notice = block(CSS, ".xoxd-engines-notice {")
+    assert "box-sizing: border-box;" in notice and "max-width: 100%;" in notice
+    # The footer row stands apart from the page above it.
+    row = block(CSS, ".xoxd-footer-row {")
+    assert "margin: 2rem 0 0;" in row and "border-top:" in row
+    phone = block(CSS, "@media screen and (max-width: 600px)")
+    assert "min-width: 44px;" in block(phone, ".xoxd-footer-row a {")
+    assert "flex: 1 1 100%;" in block(phone, ".xoxd-save-link-row input {")
+    assert "min-height: 44px;" in block(phone, ".xoxd-save-link-row input,")
