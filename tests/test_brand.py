@@ -19,7 +19,6 @@ STRINGS = {
     "MOTTO": brand.MOTTO,
     "ABOUT": brand.ABOUT,
     "ENGINES_NOTICE": brand.ENGINES_NOTICE,
-    "FOOTER": brand.FOOTER,
     "STORAGE_NOTE": brand.STORAGE_NOTE,
     "BUSY_LINE": brand.BUSY_LINE,
 }
@@ -31,7 +30,6 @@ def test_her_strings_are_set_word_for_word():
     assert brand.MOTTO == ""
     assert brand.ABOUT == "Great Falls Metasearch is run by xoxd.ai in Lewiston, Maine."
     assert brand.ENGINES_NOTICE == "{n} of {total} search engines did not answer."
-    assert brand.FOOTER == "Backend infrastructure may include offsite burst compute provided by Modal Labs and GCP."
     assert brand.engines_notice(2, 9) == "2 of 9 search engines did not answer."
 
 
@@ -96,10 +94,13 @@ def test_engines_notice_counts_the_engines_above_the_results():
     assert "len({e.name for e in search_query.engineref_list})" in webapp
 
 
-def test_footer_note_is_on_every_page():
+def test_footer_carries_no_compute_note():
+    # Jess, December 10 2026, TIN-9053: the Modal Labs and GCP sentence is removed.
     base = (TEMPLATES / "base.html").read_text()
     footer = base[base.index("<footer>") : base.index("</footer>")]
-    assert '<p class="xoxd-footer-note">{{ xoxd_brand.FOOTER }}</p>' in footer
+    assert "xoxd-footer-note" not in footer
+    assert "Modal Labs" not in base
+    assert not hasattr(brand, "FOOTER")
 
 
 def test_draft_lines_reach_no_visitor():

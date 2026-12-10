@@ -405,11 +405,10 @@ def test_footer_is_the_row_and_the_ruled_sentence():
         ("https://greatfallstoolbus.org", "Great Falls Tool Bus"),
         ("/info/about", "About"),
     ]
-    # Jess, TIN-8889 edc04c4a: the footer sentence stays, under the row.
-    assert brand.FOOTER == "Backend infrastructure may include offsite burst compute provided by Modal Labs and GCP."
+    # Jess, December 10 2026, TIN-9053: the compute sentence is removed. The row is the whole footer.
     rest = re.sub(r'<ul class="xoxd-footer-row">.*?</ul>', "", foot, flags=re.S)
-    assert rest.split() == f'<p class="xoxd-footer-note">{brand.FOOTER}</p>'.split()
-    assert foot.index("xoxd-footer-row") < foot.index("xoxd-footer-note")
+    assert rest.split() == []
+    assert "Modal Labs" not in html
 
 
 # --- the pause button --------------------------------------------------------------

@@ -429,11 +429,6 @@ form.xoxd-busy #send_search::after {
 	color: var(--color-result-url-font);
 }
 
-.xoxd-footer-note {
-	margin: 0.5rem 0 0;
-	font-size: 0.8rem;
-}
-
 /* Phones: the first result comes before the "Response time" and "Download
  * results" panels, and small targets reach 44 pixels. */
 @media screen and (max-width: 600px) {
