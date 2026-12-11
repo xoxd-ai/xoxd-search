@@ -19,6 +19,12 @@
       "src": "{{ url_for('static', filename='img/512.png', _external=True) }}",
       "sizes": "512x512",
       "type": "image/png"
+    },
+    {
+      "src": "{{ url_for('static', filename='img/maskable-512.png', _external=True) }}",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "start_url": "{{ url_for('index') }}",

@@ -64,6 +64,7 @@ filegroup(
 filegroup(
     name = "search_icon_sources",
     srcs = [
+        "icons/heron-maskable.svg",
         "icons/heron-square.svg",
         "icons/heron-store.svg",
         "icons/heron-tile.svg",

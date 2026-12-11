@@ -389,7 +389,10 @@ TIN-9053. Jess saw that the favicon and the alt text had not gone live.
 - Every page icon is the heron. `tools/build_icons.py` writes them over
   upstream's mark in the vendored `static/themes/simple/img`: favicon.svg,
   favicon.png, favicon.ico (16, 32 and 48 pixels), apple-touch-icon.png
-  (180), 192.png and 512.png. They are overlay files and ship in layer 2.
+  (180), 192.png, 512.png and maskable-512.png. They are overlay files and
+  ship in layer 2. maskable-512.png is the manifest's `maskable` icon: paper
+  to every edge, the whole heron inside the safe circle of 40 percent of the
+  width (`build_icons.MASKABLE_SAFE_RADIUS`).
   favicon.svg and favicon.ico are a tab variant without the legs, which are
   thinner than a pixel at 16 pixels.
 - `/favicon.ico` serves the icon file, and `/apple-touch-icon.png` and

@@ -47,6 +47,7 @@
     "searx/static/themes/simple/img/favicon.ico",
     "searx/static/themes/simple/img/favicon.png",
     "searx/static/themes/simple/img/favicon.svg",
+    "searx/static/themes/simple/img/maskable-512.png",
     "searx/stream.py",
     "searx/templates/simple/answer/weather.html",
     "searx/templates/simple/base.html",

@@ -27,7 +27,9 @@ icon to extensions/store/chrome-store-icon-128.png. //tests:extensions_test and
 ``site_icons`` then writes the page icons over upstream's SearXNG mark in the
 vendored theme (TIN-9053): favicon.svg (the tab variant), favicon.png,
 favicon.ico (16, 32 and 48 pixels of the tab variant), apple-touch-icon.png
-(180), 192.png and 512.png, and the 1200 by 630 share card in theme/icons.
+(180), 192.png, 512.png and maskable-512.png (the manifest's maskable icon,
+the heron inside the 40 percent safe circle), and the 1200 by 630 share card
+in theme/icons.
 fontTools 4.61.1 (nixpkgs) on sting drew the card's words. //tests:site_identity_test pins
 every output.
 """
@@ -175,6 +177,37 @@ def square_svg() -> str:
     )
 
 
+# The maskable icon's safe zone: a circle at the centre whose radius is 40
+# percent of the icon's width (W3C Web App Manifest, "maskable" purpose).
+# A launcher may cut away everything outside it.
+MASKABLE_SAFE_RADIUS = 0.4
+
+
+def maskable_margin(box: float) -> float:
+    """The margin that fits the heron's whole box, corners included, inside
+    the safe circle. Control points bound the curves, so the fit is safe."""
+    pts = _points([NEAR_UP, FAR_UP, *BODY])
+    a = math.radians(TILT)
+    rot = [(x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)) for x, y in pts]
+    w = max(p[0] for p in rot) - min(p[0] for p in rot)
+    h = max(p[1] for p in rot) - min(p[1] for p in rot)
+    scale = 2 * MASKABLE_SAFE_RADIUS * box / math.hypot(w, h)
+    return (box - max(w, h) * scale) / 2
+
+
+def maskable_svg() -> str:
+    """The manifest's maskable icon: paper to every edge, because a launcher
+    fills its own shape with the icon, and the heron inside the safe zone."""
+    box = 128
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {box} {box}" role="img" aria-label="Great Falls Metasearch">\n'
+        "  <!-- tools/build_icons.py: the xoxd.ai heron, maskable, xoxd-ai/xoxd.ai src/lib/stage/stage.json at e815e5a2, MIT -->\n"
+        f'  <rect width="{box}" height="{box}" fill="{PAPER}"/>\n'
+        + _bird(box, maskable_margin(box))
+        + "</svg>\n"
+    )
+
+
 def _num(v: float) -> str:
     r = round(v, 1)
     t = f"{0.0 if r == 0 else r:.1f}"
@@ -267,9 +300,9 @@ def render(svg: Path, size: int, out: Path, height: int | None = None) -> None:
 def site_icons() -> None:
     """The page icons SearXNG serves, drawn from the heron in place of
     upstream's mark (TIN-9053): theme/img/favicon.svg, favicon.png,
-    favicon.ico, apple-touch-icon.png, 192.png and 512.png in the vendored
-    tree, which /favicon.ico, /apple-touch-icon.png and /manifest.json
-    serve. Then the share card in theme/icons."""
+    favicon.ico, apple-touch-icon.png, 192.png, 512.png and maskable-512.png
+    in the vendored tree, which /favicon.ico, /apple-touch-icon.png and
+    /manifest.json serve. Then the share card in theme/icons."""
     (IMG / "favicon.svg").write_text(tab_svg())
     square = ICONS / "heron-square.svg"
     square.write_text(square_svg())
@@ -278,6 +311,9 @@ def site_icons() -> None:
     render(tile, 192, IMG / "192.png")
     render(tile, 512, IMG / "512.png")
     render(square, 180, IMG / "apple-touch-icon.png")
+    maskable = ICONS / "heron-maskable.svg"
+    maskable.write_text(maskable_svg())
+    render(maskable, 512, IMG / "maskable-512.png")
     with tempfile.TemporaryDirectory() as tmp:
         pngs = []
         for size in ICO_SIZES:
