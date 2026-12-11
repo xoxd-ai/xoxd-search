@@ -3,11 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="endpoint" content="{{ endpoint }}">
-  <meta name="description" content="SearXNG — a privacy-respecting, open metasearch engine">
+  {#- The site's description and share tags (xoxd_search/site_meta.py,
+      TIN-9053). No tag carries the visitor's query: a result page shares
+      the home page under the site name. -#}
+  <meta name="description" content="{{ xoxd_share.description }}">
+  <meta property="og:title" content="{{ xoxd_share.title }}">
+  <meta property="og:description" content="{{ xoxd_share.description }}">
+  <meta property="og:type" content="{{ xoxd_share.type }}">
+  <meta property="og:url" content="{{ xoxd_share.url }}">
+  <meta property="og:site_name" content="{{ xoxd_share.site_name }}">
+  <meta property="og:image" content="{{ xoxd_share.image }}">
+  <meta property="og:image:width" content="{{ xoxd_share.image_width }}">
+  <meta property="og:image:height" content="{{ xoxd_share.image_height }}">
+  <meta property="og:image:alt" content="{{ xoxd_share.image_alt }}">
+  <meta name="twitter:card" content="{{ xoxd_share.twitter_card }}">
   <meta name="keywords" content="SearXNG, search, search engine, metasearch, meta search">
   <meta name="generator" content="searxng/{{ searxng_version }}">
   <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noarchive">
+  <meta name="robots" content="{% if endpoint == 'results' %}noindex, {% endif %}noarchive">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %}{{ instance_name }}</title>
   <script type="module" src="{{ url_for('static', filename='sxng-core.min.js') }}" client_settings="{{ client_settings }}"></script>
@@ -23,9 +36,11 @@
   {% block head %}
   <link title="{{ xoxd_engine_name }}" type="application/opensearchdescription+xml" rel="search" href="{{ opensearch_url }}">
   {% endblock %}
-  <link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}" sizes="any">
+  {#- The heron (tools/build_icons.py, TIN-9053): the icon file for browsers
+      without SVG icons, the SVG for the rest, and the touch icon. -#}
+  <link rel="icon" href="{{ url_for('favicon') }}" sizes="16x16 32x32 48x48">
   <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/favicon.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}">
   <link rel="manifest" href="{{ url_for('manifest') }}" />
   {% include "simple/head_extra.html" ignore missing %}
 </head>
@@ -37,7 +52,7 @@
   <main id="main_{{  self._TemplateReference__context.name|replace("simple/", "")|replace(".html", "") }}" class="{{body_class}}">
     {% if errors %}
         <div class="dialog-error" role="alert">
-            <a href="#" class="close" aria-label="close" title="close">×</a>
+            <a href="#" class="close" aria-label="{{ _('Close') }}" title="{{ _('Close') }}">×</a>
             <ul>
             {% for message in errors %}
                 <li>{{ message }}</li>

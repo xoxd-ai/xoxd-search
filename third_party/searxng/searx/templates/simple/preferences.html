@@ -57,7 +57,7 @@
   {%- set about = search_engine.about -%}
   <div class="engine-tooltip" role="tooltip">{{- '' -}}
     <p class="engine-description"></p>{{- '' -}}
-    <p><a href="{{about.website}}" rel="noreferrer">{{about.website}}</a></p>{{- '' -}}
+    {%- if about.website -%}<p><a href="{{about.website}}" rel="noreferrer">{{about.website}}</a></p>{%- endif -%}{{- '' -}}
     {%- if about.wikidata_id -%}
       <p><a href="https://www.wikidata.org/wiki/{{about.wikidata_id}}" rel="noreferrer">wikidata.org/wiki/{{about.wikidata_id}}</a></p>
     {%- endif -%}

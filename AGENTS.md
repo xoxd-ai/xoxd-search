@@ -375,6 +375,32 @@ to make this the browser's search engine.
   `render`, `url_for` and the request. The URL map and `webapp.render()`
   stay unpinned.
 
+## Page icons, share tags and alt text
+
+TIN-9053. Jess saw that the favicon and the alt text had not gone live.
+
+- Every page icon is the heron. `tools/build_icons.py` writes them over
+  upstream's mark in the vendored `static/themes/simple/img`: favicon.svg,
+  favicon.png, favicon.ico (16, 32 and 48 pixels), apple-touch-icon.png
+  (180), 192.png and 512.png. They are overlay files and ship in layer 2.
+  favicon.svg and favicon.ico are a tab variant without the legs, which are
+  thinner than a pixel at 16 pixels.
+- `/favicon.ico` serves the icon file, and `/apple-touch-icon.png` and
+  `/apple-touch-icon-precomposed.png` the touch icon. `/manifest.json` names
+  the site, the heron icons and the page grounds (`xoxd_search/site_meta.py`).
+- Every page carries the description and Open Graph and Twitter card tags
+  from `site_meta.share`. The description says only what About says. A result
+  page shares the home page under the site name, and its head carries no
+  RSS link, so no head tag holds the query. Result pages add `noindex` to the
+  robots meta, on top of the `X-Robots-Tag` header from `settings.yml`.
+- The share card is `theme/icons/share-card.png`, 1200 by 630, with the words
+  as font outlines. Regenerating it needs fontTools and brotli (see the
+  tool's docstring).
+- Every `<img>` in the templates has an alt. A result's favicon is
+  decorative. A thumbnail takes the result title. Three new strings have no
+  translation yet: `site_meta.NEW_STRINGS`.
+- `//tests:site_identity_test` holds all of this.
+
 ## Typeahead embedder
 
 The candidate model is `multilingual-e5-small` (intfloat, MIT licence, 384

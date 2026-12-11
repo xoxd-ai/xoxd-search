@@ -119,6 +119,7 @@ from xoxd_search.stage import context as xoxd_stage_context
 from xoxd_search.suggest import opensearch_reply as xoxd_opensearch_reply
 from xoxd_search import default_engine as xoxd_default_engine
 from xoxd_search import addons as xoxd_addons
+from xoxd_search import site_meta as xoxd_site_meta
 from searx import favicons
 
 from searx.valkeydb import initialize as valkey_initialize
@@ -463,6 +464,16 @@ def render(template_name: str, **kwargs):
             'locale' in sxng_request.preferences.cfg.lock,
         )
     kwargs['get_pretty_url'] = get_pretty_url
+    # The description and share tags of every page (xoxd_search/site_meta.py,
+    # TIN-9053). base_url has no query string, and a result page shares the
+    # home page, so no tag carries the visitor's query.
+    index_url = url_for('index', _external=True)
+    kwargs['xoxd_share'] = xoxd_site_meta.share(
+        kwargs['endpoint'],
+        sxng_request.base_url,
+        index_url,
+        urllib.parse.urljoin(index_url, custom_url_for('static', filename=xoxd_site_meta.SHARE_IMAGE)),
+    )
 
     # values from settings: donation_url
     donation_url = get_setting('general.donation_url')
@@ -1417,13 +1428,17 @@ def opensearch():
 
 @app.route('/manifest.json', methods=['GET'])
 def manifest():
-    theme = sxng_request.preferences.get_value('simple_style')
-    if theme not in ("light", "dark", "black"):
-        theme = "light"
-
-    theme_color = get_setting(f'brand.pwa_colors.theme_color_{theme}')
-    background_color = get_setting(f'brand.pwa_colors.background_color_{theme}')
-    ret = render('manifest.json', theme_color=theme_color, background_color=background_color)
+    # The site's name, its grounds and the heron icons (xoxd_search/site_meta.py,
+    # TIN-9053), in place of the deploy's brand.pwa_colors and SearXNG's blue.
+    colors = xoxd_site_meta.manifest_colors(sxng_request.preferences.get_value('simple_style'))
+    ret = render(
+        'manifest.json',
+        theme_color=colors['theme_color'],
+        background_color=colors['background_color'],
+        xoxd_manifest_name=xoxd_site_meta.NAME,
+        xoxd_manifest_short_name=xoxd_site_meta.SHORT_NAME,
+        xoxd_manifest_description=xoxd_site_meta.DESCRIPTION,
+    )
     resp = Response(response=ret, status=200, mimetype="application/json")
     return resp
 
@@ -1440,11 +1455,26 @@ def manifest_logo(resolution=0):
 
 @app.route('/favicon.ico')
 def favicon():
+    # A real icon file, 16, 32 and 48 pixels of the heron (tools/build_icons.py,
+    # TIN-9053). Upstream sent favicon.png under the icon type.
     theme = sxng_request.preferences.get_value("theme")
     return send_from_directory(
         os.path.join(app.root_path, settings['ui']['static_path'], 'themes', theme, 'img'),  # type: ignore
-        'favicon.png',
+        'favicon.ico',
         mimetype='image/vnd.microsoft.icon',
+    )
+
+
+# iOS asks for these at the site root when a page names no touch icon, and
+# old versions ask for the precomposed name first (TIN-9053).
+@app.route('/apple-touch-icon.png')
+@app.route('/apple-touch-icon-precomposed.png')
+def apple_touch_icon():
+    theme = sxng_request.preferences.get_value("theme")
+    return send_from_directory(
+        os.path.join(app.root_path, settings['ui']['static_path'], 'themes', theme, 'img'),  # type: ignore
+        'apple-touch-icon.png',
+        mimetype='image/png',
     )
 
 

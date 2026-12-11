@@ -20,5 +20,13 @@ search-64.png. extensions/firefox/icons carries the same bytes as icon-N.png.
 extensions/chrome/icons does too, except icon-128.png, which is the padded
 Chrome Web Store icon, extensions/store/chrome-store-icon-128.png.
 
-The page favicon is still SearXNG's mark (AGPL-3.0-or-later),
-third_party/searxng/searx/static/themes/simple/img/favicon.svg.
+The page icons are the heron too (TIN-9053). tools/build_icons.py writes
+them over SearXNG's mark in third_party/searxng/searx/static/themes/simple/img:
+favicon.svg, favicon.png, favicon.ico, apple-touch-icon.png, 192.png and
+512.png. favicon.svg and favicon.ico are the tab variant: the same drawing
+without its two leg paths, so the body fills a 16 pixel tile.
+heron-square.svg here is the source of apple-touch-icon.png.
+
+share-card.svg and share-card.png are the 1200 by 630 share card. Its words
+are outlines of Noto Serif Display Italic (theme/fonts, SIL OFL 1.1) and
+FiraCode Nerd Font Mono (third_party/xoxd_theme/fonts, SIL OFL 1.1).
