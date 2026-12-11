@@ -194,8 +194,11 @@ Two paths, TIN-9053. Both answer `text/plain`.
 | `GET /readyz` | `OK` | 503, `NOT READY <exception class>` | The worker renders the home page through `_render_index()`, the code of `GET /` |
 
 `/readyz` runs the same before-request hooks as a visitor's request:
-preferences, the proxy fix and the limiter when it is on. It then renders
-`index.html` with the stage, the theme, the translations and the link token.
+preferences and the proxy fix. The limiter, when it is on, lets `/readyz`
+pass as it lets `/healthz` pass (`searx.limiter.HEALTH_PATHS`), because the
+Cloudflare load balancer monitor polls it without a browser's headers. It
+then renders `index.html` with the stage, the theme, the translations and
+the link token.
 It sends `Cache-Control: no-store`. It proves that a page renders in the
 worker that answered, now.
 

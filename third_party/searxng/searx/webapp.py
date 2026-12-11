@@ -670,9 +670,11 @@ def health():
 @app.route('/readyz', methods=['GET'])
 def readyz():
     """The pages render (TIN-9053). This request has passed the same
-    before-request hooks as a visitor's, then renders the home page through
-    _render_index(), the code of GET /. 200 and body OK when that gives a
-    non-empty page, else 503 and body NOT READY with the exception class.
+    before-request hooks as a visitor's, except that the limiter lets it
+    pass as it does /healthz (searx.limiter.HEALTH_PATHS). It then renders
+    the home page through _render_index(), the code of GET /. 200 and body
+    OK when that gives a non-empty page, else 503 and body NOT READY with
+    the exception class.
 
     It starts no search and asks no engine, no PostgreSQL and no embed
     gateway. It does ask Valkey for the link token, as every page does, so a

@@ -144,6 +144,9 @@ def get_cfg() -> config.Config:
     return CFG
 
 
+HEALTH_PATHS = ('/healthz', '/readyz')
+
+
 def filter_request(request: SXNG_Request) -> werkzeug.Response | None:
     # pylint: disable=too-many-return-statements
 
@@ -151,7 +154,10 @@ def filter_request(request: SXNG_Request) -> werkzeug.Response | None:
     real_ip = ip_address(request.remote_addr)
     network = get_network(real_ip, cfg)
 
-    if request.path == '/healthz':
+    # xoxd-search overlay (TIN-9053): the health paths pass. The Kubernetes
+    # probes read /healthz and the Cloudflare load balancer monitor polls
+    # GET /readyz, neither with a browser's headers.
+    if request.path in HEALTH_PATHS:
         return None
 
     # link-local
