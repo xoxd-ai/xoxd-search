@@ -458,10 +458,67 @@ def test_every_img_in_the_templates_has_an_alt():
     assert not missing, missing
 
 
-def test_result_favicon_is_decorative_and_thumbnail_takes_the_title():
+def test_result_favicon_is_decorative():
     macros = (TEMPLATES / "macros.html").read_text()
     assert 'src="{{ favicon_url(result.parsed_url.netloc) }}" alt="" aria-hidden="true">' in macros
-    assert 'class="thumbnail" src="{{ image_proxify(result.thumbnail) }}" title="{{ result.title|striptags }}" alt="{{ result.title|striptags }}"' in macros
+
+
+def render_result(template_name: str, **fields) -> str:
+    """One result through its real result template."""
+    from urllib.parse import urlparse
+
+    result = dict(fields)
+    result["parsed_url"] = urlparse(result["url"])
+    result.setdefault("engines", ["e"])
+    ctx = dict(
+        result=result,
+        index=1,
+        favicons=None,
+        favicon_resolver="",
+        results_on_new_tab=False,
+        cache_url="https://web.archive.org/web/",
+        image_proxify=lambda u: u,
+        get_pretty_url=lambda parsed: [parsed.netloc],
+        icon=lambda *a, **k: "",
+        icon_small=lambda *a, **k: "",
+        _=lambda text, **kw: text,
+    )
+    return ENV.get_template("simple/result_templates/" + template_name).render(**ctx)
+
+
+@pytest.mark.parametrize("template", ["default.html", "videos.html", "products.html", "map.html", "packages.html"])
+@pytest.mark.parametrize("title", ["A titled result", ""])
+def test_result_thumbnail_is_a_hidden_duplicate_of_the_title_link(template, title):
+    # The thumbnail link goes where the title link goes. It is hidden and
+    # out of the tab order, and its picture has an empty alt, so nothing is
+    # read twice and no focusable link is left without a name.
+    url = "https://example.org/page"
+    html = render_result(
+        template, url=url, title=title, thumbnail="https://img.example.org/t.jpg", content="c", template=template
+    )
+    thumb = re.search(r'<a href="([^"]+)" class="thumbnail_link"([^>]*)><img class="thumbnail"([^>]*)>', html)
+    assert thumb, html
+    href, link_attrs, img_attrs = thumb.groups()
+    assert href == url
+    assert 'aria-hidden="true"' in link_attrs and 'tabindex="-1"' in link_attrs
+    assert ' alt="" ' in img_attrs + " "
+    assert re.search(r'<h3 dir="auto"><a href="' + re.escape(url) + r'"[^>]*>' + re.escape(title) + "</a></h3>", html)
+    # The address link before it names the result when the engine gives no title.
+    assert re.search(r'<a href="' + re.escape(url) + r'" class="url_header"[^>]*>.*example\.org', html, re.S)
+
+
+@pytest.mark.parametrize("title", ["A titled picture", ""])
+def test_image_thumbnail_is_hidden_beside_its_title_and_source(title):
+    html = render_result(
+        "images.html", url="https://example.org/p", title=title, img_src="https://img.example.org/full.jpg",
+        thumbnail_src="https://img.example.org/t.jpg",
+    )
+    link = html[html.index("<a ") : html.index("</a>")]
+    img = re.search(r'<img class="image_thumbnail"[^>]*>', link, re.S).group(0)
+    assert 'alt=""' in img and 'aria-hidden="true"' in img
+    # The link keeps its name: the title span, then the source host.
+    assert f'<span class="title">{title}</span>' in link
+    assert '<span class="source">example.org</span>' in link
 
 
 def test_image_detail_link_is_named_when_the_result_has_no_title():

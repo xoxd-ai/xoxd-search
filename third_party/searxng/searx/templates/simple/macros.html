@@ -30,7 +30,11 @@
     {%- endfor %}
   </div>
   {{- result_close_link() -}}
-  {%- if result.thumbnail %}{{ result_open_link(result.url, classes='thumbnail_link') }}<img class="thumbnail" src="{{ image_proxify(result.thumbnail) }}" title="{{ result.title|striptags }}" alt="{{ result.title|striptags }}" loading="lazy">{%- if result.length -%}<span class="thumbnail_length">{{ result.length }}</span>{%- endif -%}{{ result_close_link() }}{% endif -%}
+  {#- xoxd-search overlay (TIN-9053): the thumbnail link goes where the title
+      link under it goes, so it is a decorative duplicate. It is hidden from
+      assistive technology and left out of the tab order, and its picture has
+      an empty alt. The title link and the address link name the result. -#}
+  {%- if result.thumbnail %}<a href="{{ result.url }}" class="thumbnail_link" aria-hidden="true" tabindex="-1" {% if results_on_new_tab %}target="_blank" rel="noopener noreferrer"{% else %}rel="noreferrer"{% endif %}><img class="thumbnail" src="{{ image_proxify(result.thumbnail) }}" title="{{ result.title|striptags }}" alt="" loading="lazy">{%- if result.length -%}<span class="thumbnail_length">{{ result.length }}</span>{%- endif -%}{{ result_close_link() }}{% endif -%}
   <h3 dir="auto">{{ result_link(result.url, result.title|safe) }}</h3>
 {%- endmacro -%}
 
