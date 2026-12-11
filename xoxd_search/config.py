@@ -8,6 +8,7 @@ exact cache hits and SearXNG autocomplete.
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import typing as t
 
@@ -25,8 +26,16 @@ SUGGEST_EMBED_PREFIX = "query: "
 
 
 def _float(env: t.Mapping[str, str], key: str, default: float) -> float:
+    """A float setting. NaN and infinity are refused: every comparison with
+    NaN is false, so a range check would let it through, and an infinite
+    timeout never ends."""
     raw = env.get(key, "").strip()
-    return float(raw) if raw else default
+    if not raw:
+        return default
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError(f"{key} must be a finite number, got {raw!r}")
+    return value
 
 
 def _int(env: t.Mapping[str, str], key: str, default: int) -> int:

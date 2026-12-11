@@ -563,6 +563,43 @@ def test_other_database_errors_still_raise():
         rc.lookup(params())
 
 
+FLOAT_SETTINGS = (
+    "XOXD_PG_POOL_TIMEOUT",
+    "XOXD_EMBED_TIMEOUT",
+    "XOXD_EMBED_REQUEST_BUDGET",
+    "XOXD_EMBED_RETRY_AFTER_MAX",
+    "XOXD_COUNTER_INTERVAL",
+    "XOXD_SEARCH_DEADLINE",
+    "XOXD_REFRESH_AHEAD_SHARE",
+    "SEARXNG_PG_SEMANTIC_THRESHOLD",
+    "XOXD_SUGGEST_NEIGHBOUR_THRESHOLD",
+    "XOXD_SUGGEST_UPSTREAM_TIMEOUT",
+    "XOXD_SUGGEST_EMBED_TIMEOUT",
+    "XOXD_SUGGEST_EMBED_THRESHOLD",
+    "XOXD_VALKEY_CONNECT_TIMEOUT",
+    "XOXD_VALKEY_TIMEOUT",
+    "XOXD_VALKEY_RETRY_PAUSE",
+)
+
+
+def test_every_float_setting_is_read_from_the_env():
+    import inspect
+
+    from xoxd_search import config as config_mod
+
+    src = inspect.getsource(Config.from_env)
+    assert sorted(FLOAT_SETTINGS) == sorted(re.findall(r'_float\(\s*env, "([A-Z_]+)"', src))
+    assert "math.isfinite" in inspect.getsource(config_mod._float)
+
+
+@pytest.mark.parametrize("key", FLOAT_SETTINGS)
+@pytest.mark.parametrize("raw", ["nan", "NaN", "inf", "-inf", "Infinity", "1e999"])
+def test_float_settings_refuse_nan_and_infinity(key, raw):
+    # NaN passes every "<= 0" check, and an infinite timeout never ends.
+    with pytest.raises(ValueError, match=key):
+        Config.from_env({key: raw})
+
+
 def test_pool_timeout_defaults_to_half_a_second_and_reads_the_env():
     assert Config().pg_pool_timeout == 0.5
     assert Config.from_env({"XOXD_PG_POOL_TIMEOUT": "0.25"}).pg_pool_timeout == 0.25
