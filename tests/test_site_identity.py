@@ -505,6 +505,18 @@ def test_home_page_stage_is_decorative_and_marks_have_alt():
     assert '<div class="xoxd-heron-lane"></div></div>' in index
     for mark in marks.MARKS:
         assert mark["alt"]
+        # The alt names the organization. A screen reader already says "image".
+        assert not mark["alt"].lower().rstrip(".").endswith("logo"), mark["alt"]
+
+
+def test_share_card_alt_names_the_bird_as_drawn():
+    # A great blue heron drawn in white ink (theme/icons/NOTICE), not a white heron.
+    alt = site_meta.SHARE_IMAGE_ALT
+    assert "great blue heron" in alt and "white ink" in alt
+    assert "white heron" not in alt
+    assert "great blue heron" in (ICONS / "NOTICE").read_text().replace("\n", " ")
+    h = head(render("404.html", "404", SITE + "nowhere"))
+    assert h.meta["og:image:alt"] == h.meta["twitter:image:alt"] == alt
 
 
 def test_new_strings_have_no_translation_yet():

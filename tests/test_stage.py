@@ -624,7 +624,7 @@ def test_marks_row_renders_on_the_home_page_with_alt_and_links():
         ("light", "https://lametrochamber.com/", "/static/xoxd/img/lewiston-auburn-chamber-logo.png",
          "Lewiston Auburn Metropolitan Chamber of Commerce"),
         ("dark", "https://www.lewistonmaine.gov/", "/static/xoxd/img/city-of-lewiston-logo.png",
-         "City of Lewiston, Maine logo"),
+         "City of Lewiston, Maine"),
     ]
     # Jess: "Chamber and city, no state seal".
     assert len(marks.MARKS) == 2

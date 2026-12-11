@@ -42,7 +42,7 @@ MARKS = [
         "name": "City of Lewiston, Maine",
         "href": "https://www.lewistonmaine.gov/",
         "file": "city-of-lewiston-logo.png",
-        "alt": "City of Lewiston, Maine logo",
+        "alt": "City of Lewiston, Maine",
         "width": 287,
         "height": 248,
         "ground": "dark",
