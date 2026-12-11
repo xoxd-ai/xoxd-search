@@ -2,6 +2,7 @@
 """This module implements functions needed for the autocompleter."""
 
 # pylint: disable=use-dict-literal
+import logging
 import string
 import random
 
@@ -419,4 +420,12 @@ def search_autocomplete(backend_name: str, query: str, sxng_locale: str) -> list
     try:
         return backend(query, sxng_locale)
     except (HTTPError, SearxEngineResponseException):
+        return []
+    except Exception as exc:  # pylint: disable=broad-except
+        # xoxd-search (TIN-9053): a backend whose engine is not loaded (a
+        # saved cookie names it, the settings drop it) raises KeyError, and a
+        # broken one raises anything. The typeahead answers with no words.
+        logging.getLogger(__name__).warning(
+            "autocomplete backend %s failed: %s", backend_name, exc.__class__.__name__
+        )
         return []

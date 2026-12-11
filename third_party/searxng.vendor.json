@@ -24,7 +24,9 @@
     "base": "e12b722ddc0ce75980e639246bdce83ceebdd102"
   },
   "overlay_files": [
+    "searx/autocomplete.py",
     "searx/botdetection/ip_limit.py",
+    "searx/botdetection/link_token.py",
     "searx/botdetection/valkeydb.py",
     "searx/engines/podcastindex.py",
     "searx/engines/reddit.py",

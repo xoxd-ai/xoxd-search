@@ -54,7 +54,10 @@ pytest_test(
     name = "valkey_test",
     size = "small",
     src = "test_valkey.py",
-    data = ["//third_party:searxng_searx"],
+    data = [
+        "//:AGENTS.md",
+        "//third_party:searxng_searx",
+    ],
     deps = [
         ":fakes",
         "//xoxd_search",

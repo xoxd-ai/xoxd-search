@@ -11,12 +11,19 @@ default. A timeout counts as "Valkey unavailable": client() returns None and
 the callers fail open. After a failed reconnect, client() returns None
 without dialing for XOXD_VALKEY_RETRY_PAUSE seconds.
 
+A connect builds and pings a client of its own and publishes it in _CLIENT
+only when the ping answered. client() returns the client it pinged or built,
+never a second read of _CLIENT, which another thread may have cleared. One
+thread dials at a time. The others see no Valkey meanwhile. Any exception
+while building or pinging a client counts as unavailable.
+
 .. _valkey-py: https://github.com/valkey-io/valkey-py
 """
 
 import os
 import pwd
 import logging
+import threading
 import time
 
 import valkey
@@ -32,6 +39,7 @@ _PAUSED_UNTIL = 0.0
 # valkey-py raises its own TimeoutError and ConnectionError, both ValkeyError.
 # OSError covers a socket error that reaches the caller unwrapped.
 _UNAVAILABLE = (valkey.exceptions.ValkeyError, OSError)
+_DIAL_LOCK = threading.Lock()
 
 logger = logging.getLogger(__name__)
 
@@ -40,18 +48,28 @@ def client() -> valkey.Valkey | None:
     """Returns SearXNG's global Valkey DB connector. Attempts reconnection if
     the client was lost (e.g., sidecar restart)."""
     global _CLIENT, _PAUSED_UNTIL  # pylint: disable=global-statement
-    if _CLIENT is not None:
+    current = _CLIENT
+    if current is not None:
         try:
-            _CLIENT.ping()
-            return _CLIENT
-        except _UNAVAILABLE:
+            current.ping()
+            return current
+        except Exception:  # pylint: disable=broad-except
             logger.warning("Valkey connection lost, attempting reconnect...")
-            _CLIENT = None
+            if _CLIENT is current:
+                _CLIENT = None
 
-    if _VALKEY_URL and time.monotonic() >= _PAUSED_UNTIL:
-        if not _connect(_VALKEY_URL):
+    if not _VALKEY_URL or time.monotonic() < _PAUSED_UNTIL:
+        return None
+    # A thread that finds another one dialing does not wait for it.
+    if not _DIAL_LOCK.acquire(blocking=False):  # pylint: disable=consider-using-with
+        return None
+    try:
+        fresh = _dial(_VALKEY_URL)
+        if fresh is None:
             _PAUSED_UNTIL = time.monotonic() + xoxd_runtime.config().valkey_retry_pause
-    return _CLIENT
+        return fresh
+    finally:
+        _DIAL_LOCK.release()
 
 
 def _timeouts() -> dict[str, float]:
@@ -62,20 +80,28 @@ def _timeouts() -> dict[str, float]:
     }
 
 
-def _connect(valkey_url: str) -> bool:
-    """Attempt to connect to Valkey with retry logic."""
+def _dial(valkey_url: str) -> valkey.Valkey | None:
+    """Build and ping a client. Publish it in _CLIENT only when it answered."""
     global _CLIENT  # pylint: disable=global-statement
     try:
-        _CLIENT = valkey.Valkey.from_url(valkey_url, **_timeouts())
-        _CLIENT.ping()
-        kwargs = _CLIENT.get_connection_kwargs().copy()
+        fresh = valkey.Valkey.from_url(valkey_url, **_timeouts())
+        fresh.ping()
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.debug("Valkey connect failed: %s", exc.__class__.__name__)
+        return None
+    _CLIENT = fresh
+    try:
+        kwargs = fresh.get_connection_kwargs().copy()
         kwargs.pop('password', None)
-        kwargs_str = ' '.join([f'{k}={v!r}' for k, v in kwargs.items()])
-        logger.info("connected to Valkey %s", kwargs_str)
-        return True
-    except _UNAVAILABLE:
-        _CLIENT = None
-        return False
+        logger.info("connected to Valkey %s", ' '.join([f'{k}={v!r}' for k, v in kwargs.items()]))
+    except Exception:  # pylint: disable=broad-except
+        logger.info("connected to Valkey")
+    return fresh
+
+
+def _connect(valkey_url: str) -> bool:
+    """Attempt to connect to Valkey."""
+    return _dial(valkey_url) is not None
 
 
 def initialize():

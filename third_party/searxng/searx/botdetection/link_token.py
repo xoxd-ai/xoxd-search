@@ -67,6 +67,9 @@ PING_KEY = 'SearXNG_limiter.ping'
 TOKEN_KEY = 'SearXNG_limiter.token'
 """Key for which the current token is stored in the DB"""
 
+NO_DB_TOKEN = '12345678'
+"""The token without a database connection (upstream's fixed value)"""
+
 logger = logger.getChild('botdetection.link_token')
 
 
@@ -78,13 +81,20 @@ def is_suspicious(network: IPv4Network | IPv6Network, request: flask.Request, re
 
     """
     valkey_client = valkeydb.get_valkey_client()
+    if valkey_client is None:
+        # xoxd-search (TIN-9053): without Valkey nothing is suspicious.
+        return False
     ping_key = get_ping_key(network, request)
-    if not valkey_client.get(ping_key):
-        logger.info("missing ping (IP: %s) / request: %s", network.compressed, ping_key)
-        return True
+    try:
+        if not valkey_client.get(ping_key):
+            logger.info("missing ping (IP: %s) / request: %s", network.compressed, ping_key)
+            return True
 
-    if renew:
-        valkey_client.set(ping_key, 1, ex=PING_LIVE_TIME)
+        if renew:
+            valkey_client.set(ping_key, 1, ex=PING_LIVE_TIME)
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("link_token: Valkey failed (%s), request not suspicious", exc.__class__.__name__)
+        return False
 
     logger.debug("found ping for (client) network %s -> %s", network.compressed, ping_key)
     return False
@@ -99,7 +109,7 @@ def ping(request: flask.Request, token: str):
     valkey_client = valkeydb.get_valkey_client()
     cfg = config.get_global_cfg()
 
-    if not token_is_valid(token):
+    if valkey_client is None or not token_is_valid(token):
         return
 
     real_ip = ip_address(request.remote_addr)  # type: ignore
@@ -109,7 +119,10 @@ def ping(request: flask.Request, token: str):
     logger.debug(
         "store ping_key for (client) network %s (IP %s) -> %s", network.compressed, real_ip.compressed, ping_key
     )
-    valkey_client.set(ping_key, 1, ex=PING_LIVE_TIME)
+    try:
+        valkey_client.set(ping_key, 1, ex=PING_LIVE_TIME)
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("link_token: ping not stored, Valkey failed (%s)", exc.__class__.__name__)
 
 
 def get_ping_key(network: IPv4Network | IPv6Network, request: flask.Request) -> str:
@@ -136,6 +149,10 @@ def get_token() -> str:
     is generated randomly and stored in the Valkey DB.  Without without a
     database connection, string "12345678" is returned.
 
+    xoxd-search (TIN-9053): every page renders this, so a missing, lost or
+    failing Valkey returns "12345678" and never raises. The fork's
+    get_valkey_client() returns None where upstream raised ValueError.
+
     - :py:obj:`TOKEN_LIVE_TIME`
     - :py:obj:`TOKEN_KEY`
 
@@ -143,14 +160,20 @@ def get_token() -> str:
     try:
         valkey_client = valkeydb.get_valkey_client()
     except ValueError:
+        valkey_client = None
+    if valkey_client is None:
         # This function is also called when limiter is inactive / no valkey DB
         # (see render function in webapp.py)
-        return '12345678'
+        return NO_DB_TOKEN
 
-    token = valkey_client.get(TOKEN_KEY)
-    if token:
-        token = token.decode('UTF-8')  # type: ignore
-    else:
-        token = ''.join(random.choices(string.ascii_lowercase + string.digits, k=16))
-        valkey_client.set(TOKEN_KEY, token, ex=TOKEN_LIVE_TIME)
+    try:
+        token = valkey_client.get(TOKEN_KEY)
+        if token:
+            token = token.decode('UTF-8')  # type: ignore
+        else:
+            token = ''.join(random.choices(string.ascii_lowercase + string.digits, k=16))
+            valkey_client.set(TOKEN_KEY, token, ex=TOKEN_LIVE_TIME)
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("link_token: Valkey failed (%s), using the no-database token", exc.__class__.__name__)
+        return NO_DB_TOKEN
     return token

@@ -479,8 +479,14 @@ class ResultCache:
 
     def use_valkey(self, valkey: t.Any) -> None:
         """Keep query vectors in ``valkey`` from now on. ``None``, a zero
-        ``embed_vector_ttl`` or no embedder leave the vector cache off."""
+        ``embed_vector_ttl`` or no embedder turn the vector cache off.
+
+        The caller passes ``searx.valkeydb.client()`` on every search, which is
+        ``None`` while Valkey is down and through its retry pause. The cache
+        so drops a dead client at once and asks it nothing more, and takes
+        the new client when Valkey is back (TIN-9053)."""
         if valkey is None or self.cfg.embed_vector_ttl <= 0 or self.embedder is None:
+            self.vectors = None
             return
         if self.vectors is not None and self.vectors.valkey is valkey:
             return
