@@ -75,6 +75,7 @@
     "searx/templates/simple/results.html",
     "searx/templates/simple/search.html",
     "searx/templates/simple/simple_search.html",
+    "searx/translations/messages.pot",
     "searx/valkeydb.py",
     "searx/webapp.py"
   ]

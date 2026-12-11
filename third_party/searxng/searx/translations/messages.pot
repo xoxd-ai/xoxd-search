@@ -1710,3 +1710,19 @@ msgstr ""
 msgid "hide video"
 msgstr ""
 
+#. xoxd-search overlay (TIN-9053): the name of an icon-only close control
+#: searx/templates/simple/base.html:56
+#: searx/templates/simple/result_templates/images.html:46
+msgid "Close"
+msgstr ""
+
+#. xoxd-search overlay (TIN-9053): the name of an icon-only control
+#: searx/templates/simple/result_templates/images.html:47
+msgid "Previous image"
+msgstr ""
+
+#. xoxd-search overlay (TIN-9053): the name of an icon-only control
+#: searx/templates/simple/result_templates/images.html:48
+msgid "Next image"
+msgstr ""
+
