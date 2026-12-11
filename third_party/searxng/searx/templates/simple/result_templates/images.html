@@ -10,6 +10,10 @@
   {%- endif -%}
 {%- endmacro %}
 
+{#- xoxd-search overlay (TIN-9053): the thumbnail shares its link with the
+    title and source spans, which name the link. Its alt is empty and it is
+    hidden, so a screen reader does not read the title twice or read nothing
+    but a picture when the engine gives no title. -#}
 <article class="result result-images
   {%- if result["category"] %} category-{{ result["category"] }}
   {%- endif -%}"
@@ -23,7 +27,7 @@
       {{ image_proxify(result.img_src) }}
       {%- endif -%}
       "
-      alt="{{ result.title | striptags }}" loading="lazy" width="200" height="200"
+      alt="" aria-hidden="true" loading="lazy" width="200" height="200"
       {{- "" -}}
     >
     {%- if result.resolution %}

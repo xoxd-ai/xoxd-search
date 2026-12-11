@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import math
 import re
 import struct
 import zlib
@@ -53,6 +54,8 @@ PINS = {
     "third_party/searxng/searx/static/themes/simple/img/192.png": "079ba200978979cd0fe7ede2d97f4025eed4c75c111ed52d855e2b913b49ea44",
     "third_party/searxng/searx/static/themes/simple/img/512.png": "5220bbf095941640ab0d5b392311ebae43f71cb27d303eb5a0a53c1468c4ec7c",
     "theme/icons/heron-square.svg": "a75310f234d993fcc99fd0af98965b31c7bf895a659661b847f111dceee0a371",
+    "theme/icons/heron-maskable.svg": "8d43a783ca82e8ebab72a73cd898d8a0b03e7f813507e176d55ed3d7bfe90751",
+    "third_party/searxng/searx/static/themes/simple/img/maskable-512.png": "ecba59b1bd60b1d5520daad9b698aca3f5e6bb47a95f4fc85e19c6e99375cfae",
     "theme/icons/share-card.svg": "38c0e4856f64f57160959661a976fe1940640c912c91e61a607329d9b5ef8470",
     "theme/icons/share-card.png": "eb9bd00391daa8ed1d975867cb9b2d11910263d8a5357487711b1590890bedc7",
 }
@@ -123,6 +126,7 @@ def test_icon_outputs_are_pinned():
 def test_svg_icons_are_what_the_generator_writes():
     assert (IMG / "favicon.svg").read_text() == TOOL.tab_svg()
     assert (ICONS / "heron-square.svg").read_text() == TOOL.square_svg()
+    assert (ICONS / "heron-maskable.svg").read_text() == TOOL.maskable_svg()
     # The tile the PNGs render from is unchanged (//tests:extensions_test pins it).
     assert (ICONS / "heron-tile.svg").read_text() == TOOL.tile_svg()
 
@@ -149,10 +153,32 @@ def test_every_page_icon_has_its_size():
         IMG / "192.png": (192, 192),
         IMG / "512.png": (512, 512),
         IMG / "apple-touch-icon.png": (180, 180),
+        IMG / "maskable-512.png": (512, 512),
         ICONS / "share-card.png": (1200, 630),
     }
     for path, wh in expected.items():
         assert size(path.read_bytes()) == wh, path
+
+
+def test_maskable_icon_keeps_the_heron_inside_the_safe_zone():
+    # W3C Web App Manifest: a launcher may cut away anything outside a circle
+    # at the centre whose radius is 40 percent of the width.
+    w, h, rows = rgba((IMG / "maskable-512.png").read_bytes())
+    paper = bytes(int(TOOL.PAPER[i : i + 2], 16) for i in (1, 3, 5)) + b"\xff"
+    r = TOOL.MASKABLE_SAFE_RADIUS * w
+    outside = inside_ink = 0
+    for y, row in enumerate(rows):
+        for x in range(w):
+            px = row[x * 4 : x * 4 + 4]
+            if math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2) > r:
+                outside += 1
+                assert px == paper, (x, y, px)
+            elif px != paper:
+                inside_ink += 1
+    assert outside and inside_ink > w * h // 20
+    # Paper to every edge: no rounded corner and no rim for a launcher to cut.
+    svg = TOOL.maskable_svg()
+    assert '<rect width="128" height="128"' in svg and "rx=" not in svg
 
 
 def test_apple_touch_icon_is_opaque_because_ios_shows_transparency_as_black():
@@ -430,7 +456,9 @@ def test_manifest_names_the_site_and_the_heron(style, ground):
         ("/static/themes/simple/img/favicon.svg", "any", "image/svg+xml"),
         ("/static/themes/simple/img/192.png", "192x192", "image/png"),
         ("/static/themes/simple/img/512.png", "512x512", "image/png"),
+        ("/static/themes/simple/img/maskable-512.png", "512x512", "image/png"),
     ]
+    assert [i.get("purpose") for i in m["icons"]] == [None, None, None, "maskable"]
 
 
 def test_manifest_colours_are_the_site_grounds():
@@ -458,10 +486,78 @@ def test_every_img_in_the_templates_has_an_alt():
     assert not missing, missing
 
 
-def test_result_favicon_is_decorative_and_thumbnail_takes_the_title():
+def test_result_favicon_is_decorative():
     macros = (TEMPLATES / "macros.html").read_text()
     assert 'src="{{ favicon_url(result.parsed_url.netloc) }}" alt="" aria-hidden="true">' in macros
-    assert 'class="thumbnail" src="{{ image_proxify(result.thumbnail) }}" title="{{ result.title|striptags }}" alt="{{ result.title|striptags }}"' in macros
+
+
+def render_result(template_name: str, **fields) -> str:
+    """One result through its real result template."""
+    from urllib.parse import urlparse
+
+    result = dict(fields)
+    result["parsed_url"] = urlparse(result["url"])
+    result.setdefault("engines", ["e"])
+    ctx = dict(
+        result=result,
+        index=1,
+        favicons=None,
+        favicon_resolver="",
+        results_on_new_tab=False,
+        cache_url="https://web.archive.org/web/",
+        image_proxify=lambda u: u,
+        get_pretty_url=lambda parsed: [parsed.netloc],
+        icon=lambda *a, **k: "",
+        icon_small=lambda *a, **k: "",
+        _=lambda text, **kw: text,
+    )
+    return ENV.get_template("simple/result_templates/" + template_name).render(**ctx)
+
+
+@pytest.mark.parametrize("template", ["default.html", "videos.html", "products.html", "map.html", "packages.html"])
+@pytest.mark.parametrize("title", ["A titled result", ""])
+def test_result_thumbnail_is_a_hidden_duplicate_of_the_title_link(template, title):
+    # The thumbnail link goes where the title link goes. It is hidden and
+    # out of the tab order, and its picture has an empty alt, so nothing is
+    # read twice and no focusable link is left without a name.
+    url = "https://example.org/page"
+    html = render_result(
+        template, url=url, title=title, thumbnail="https://img.example.org/t.jpg", content="c", template=template
+    )
+    thumb = re.search(r'<a href="([^"]+)" class="thumbnail_link"([^>]*)><img class="thumbnail"([^>]*)>', html)
+    assert thumb, html
+    href, link_attrs, img_attrs = thumb.groups()
+    assert href == url
+    assert 'aria-hidden="true"' in link_attrs and 'tabindex="-1"' in link_attrs
+    assert ' alt="" ' in img_attrs + " "
+    assert re.search(r'<h3 dir="auto"><a href="' + re.escape(url) + r'"[^>]*>' + re.escape(title) + "</a></h3>", html)
+    # The address link before it names the result when the engine gives no title.
+    assert re.search(r'<a href="' + re.escape(url) + r'" class="url_header"[^>]*>.*example\.org', html, re.S)
+
+
+@pytest.mark.parametrize("title,name", [("A <b>video</b> title", "A video title"), ("", "www.youtube.com")])
+def test_embedded_video_frame_is_named_by_the_result_title(title, name):
+    html = render_result(
+        "videos.html", url="https://www.youtube.com/watch?v=x", title=title,
+        iframe_src="https://www.youtube-nocookie.com/embed/x", content="c",
+    )
+    frames = re.findall(r"<iframe\b[^>]*>", html)
+    assert len(frames) == 1
+    assert f'title="{name}"' in frames[0], frames[0]
+
+
+@pytest.mark.parametrize("title", ["A titled picture", ""])
+def test_image_thumbnail_is_hidden_beside_its_title_and_source(title):
+    html = render_result(
+        "images.html", url="https://example.org/p", title=title, img_src="https://img.example.org/full.jpg",
+        thumbnail_src="https://img.example.org/t.jpg",
+    )
+    link = html[html.index("<a ") : html.index("</a>")]
+    img = re.search(r'<img class="image_thumbnail"[^>]*>', link, re.S).group(0)
+    assert 'alt=""' in img and 'aria-hidden="true"' in img
+    # The link keeps its name: the title span, then the source host.
+    assert f'<span class="title">{title}</span>' in link
+    assert '<span class="source">example.org</span>' in link
 
 
 def test_image_detail_link_is_named_when_the_result_has_no_title():
@@ -505,6 +601,18 @@ def test_home_page_stage_is_decorative_and_marks_have_alt():
     assert '<div class="xoxd-heron-lane"></div></div>' in index
     for mark in marks.MARKS:
         assert mark["alt"]
+        # The alt names the organization. A screen reader already says "image".
+        assert not mark["alt"].lower().rstrip(".").endswith("logo"), mark["alt"]
+
+
+def test_share_card_alt_names_the_bird_as_drawn():
+    # A great blue heron drawn in white ink (theme/icons/NOTICE), not a white heron.
+    alt = site_meta.SHARE_IMAGE_ALT
+    assert "great blue heron" in alt and "white ink" in alt
+    assert "white heron" not in alt
+    assert "great blue heron" in (ICONS / "NOTICE").read_text().replace("\n", " ")
+    h = head(render("404.html", "404", SITE + "nowhere"))
+    assert h.meta["og:image:alt"] == h.meta["twitter:image:alt"] == alt
 
 
 def test_new_strings_have_no_translation_yet():
@@ -526,6 +634,6 @@ def test_the_image_ships_the_share_card_and_the_overlay_ships_the_page_icons():
     layer = image[image.index('name = "theme_layer"') :]
     assert '":theme_share_card",' in layer[: layer.index(")")]
     overlay = set(json.loads((ROOT / "third_party/searxng.vendor.json").read_text())["overlay_files"])
-    for name in ("favicon.svg", "favicon.png", "favicon.ico", "apple-touch-icon.png", "192.png", "512.png"):
+    for name in ("favicon.svg", "favicon.png", "favicon.ico", "apple-touch-icon.png", "192.png", "512.png", "maskable-512.png"):
         assert f"searx/static/themes/simple/img/{name}" in overlay, name
         assert (IMG / name).exists(), name

@@ -37,7 +37,11 @@ DESCRIPTION = (
 # theme layer at /static/themes/simple/xoxd/icons/.
 SHARE_IMAGE = "xoxd/icons/share-card.png"
 SHARE_IMAGE_SIZE = (1200, 630)
-SHARE_IMAGE_ALT = "A white heron in flight beside the name Great Falls Metasearch and the address search.xoxd.ai."
+# The bird is a great blue heron drawn in white ink (theme/icons/NOTICE).
+SHARE_IMAGE_ALT = (
+    "A great blue heron in flight, drawn in white ink, beside the name Great Falls Metasearch "
+    "and the address search.xoxd.ai."
+)
 
 # The page grounds of theme-xoxd.css: surface-50, oklch(97% 0.012 305deg),
 # and surface-950, oklch(8% 0.012 305deg), as sRGB. They are also the ink and

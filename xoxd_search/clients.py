@@ -94,8 +94,21 @@ class ClientCounter:
             return 0
 
 
+def _is_refusal(exc: BaseException) -> bool:
+    """Valkey answered with an error reply: a READONLY replica, MISCONF after a
+    failed save or an OOM refusal. The server is up and reads still work.
+    valkey-py raises these as ``ResponseError`` subclasses. A timeout or a
+    dropped connection is not one."""
+    return any(cls.__name__ == "ResponseError" for cls in type(exc).__mro__)
+
+
 class RateLimiter:
-    """A fixed one-minute window per client. Without Valkey it refuses."""
+    """A fixed one-minute window per client. Without Valkey it refuses.
+
+    When Valkey refuses the count's write it lets the request through
+    without the limiter state, as search does without a Valkey client
+    (TIN-9053). The embed client's own caps still bound the gateway calls.
+    A timeout or a lost connection still refuses."""
 
     def __init__(self, valkey: t.Any, per_minute: int, counter: ClientCounter | None = None):
         self.valkey = valkey
@@ -112,6 +125,9 @@ class RateLimiter:
             if n == 1:
                 self.valkey.expire(key, 120)
         except Exception as exc:  # pylint: disable=broad-except
+            if _is_refusal(exc):
+                log.debug("rate limit state not written, request allowed: %s", exc.__class__.__name__)
+                return True
             log.debug("rate limit check failed: %s", exc.__class__.__name__)
             return False
         return n <= self.per_minute

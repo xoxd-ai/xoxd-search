@@ -287,7 +287,7 @@ import json  # noqa: E402
 import logging  # noqa: E402
 import threading  # noqa: E402
 
-from fakes import FakeGateway, FakeValkey, axis  # noqa: E402
+from fakes import FakeGateway, FakeValkey, ReadOnlyValkey, axis  # noqa: E402
 
 from xoxd_search import cache  # noqa: E402
 from xoxd_search.embed import EmbedClient  # noqa: E402
@@ -643,6 +643,56 @@ def test_readyz_renders_what_the_home_page_renders_and_healthz_stays_cheap():
     assert health.rstrip().endswith("return Response('OK', mimetype='text/plain')")
 
 
+def _limiter_filter():
+    """searx.limiter.filter_request and HEALTH_PATHS from the vendored file,
+    with stand-ins for the config and the network. Any request that is not
+    let through at the health check reaches ``is_link_local`` and raises."""
+    src = (SEARX / "limiter.py").read_text()
+    tree = ast.parse(src)
+    keep = [
+        n
+        for n in tree.body
+        if (isinstance(n, ast.FunctionDef) and n.name == "filter_request")
+        or (isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "HEALTH_PATHS" for t in n.targets))
+    ]
+    assert len(keep) == 2
+
+    class Reached(Exception):
+        pass
+
+    class Network:
+        @property
+        def is_link_local(self):
+            raise Reached
+
+    names = {
+        "SXNG_Request": object,
+        "werkzeug": types.SimpleNamespace(Response=object),
+        "get_cfg": lambda: object(),
+        "ip_address": lambda addr: addr,
+        "get_network": lambda ip, cfg: Network(),
+    }
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "limiter.py", "exec"), names)
+    return names["filter_request"], names["HEALTH_PATHS"], Reached
+
+
+@pytest.mark.parametrize("path", ["/healthz", "/readyz"])
+def test_the_limiter_lets_the_health_paths_pass(path):
+    # The Cloudflare load balancer monitor polls GET /readyz with no browser
+    # headers, so the limiter's header checks must not answer it.
+    filter_request, health_paths, _ = _limiter_filter()
+    assert health_paths == ("/healthz", "/readyz")
+    request = types.SimpleNamespace(path=path, remote_addr="198.51.100.9")
+    assert filter_request(request) is None
+
+
+@pytest.mark.parametrize("path", ["/", "/search", "/readyz/x", "/healthz2"])
+def test_the_limiter_checks_every_other_path(path):
+    filter_request, _, reached = _limiter_filter()
+    with pytest.raises(reached):
+        filter_request(types.SimpleNamespace(path=path, remote_addr="198.51.100.9"))
+
+
 def test_agents_documents_the_ready_path():
     agents = (ROOT / "AGENTS.md").read_text()
     section = agents[agents.index("## Health paths") :]
@@ -781,6 +831,25 @@ def test_autocompleter_answers_an_empty_list_when_the_backend_raises():
 
     resp = _view("autocompleter", _typeahead_names(NoValkey, backend))()
     assert resp["status"] == 200 and json.loads(resp["body"])[1] == []
+
+
+def test_suggest_answers_when_valkey_refuses_writes():
+    # TIN-9053: with Valkey refusing writes the rate limit's INCR failed and
+    # /suggest answered 429. It now answers 200 with the typeahead's words.
+    class Runtime(_BrokenRuntime):
+        @staticmethod
+        def suggest_allowed(valkey, client):
+            return clients.RateLimiter(valkey, 60, clients.ClientCounter(valkey)).allow(client)
+
+        @staticmethod
+        def suggester(valkey):
+            return types.SimpleNamespace(suggest=lambda text, locale, safesearch: ["test", "tea"])
+
+    names = _typeahead_names(Runtime)
+    names["searx"].valkeydb.client = lambda: ReadOnlyValkey()
+    resp = _view("suggest", names)()
+    assert resp["status"] == 200
+    assert json.loads(resp["body"]) == ["te", ["test", "tea"]]
 
 
 def test_suggest_answers_an_empty_list_when_the_typeahead_raises():

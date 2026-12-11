@@ -26,6 +26,9 @@ favicon.svg, favicon.png, favicon.ico, apple-touch-icon.png, 192.png and
 512.png. favicon.svg and favicon.ico are the tab variant: the same drawing
 without its two leg paths, so the body fills a 16 pixel tile.
 heron-square.svg here is the source of apple-touch-icon.png.
+heron-maskable.svg is the source of maskable-512.png, the manifest's
+maskable icon: paper to every edge and the whole heron inside the safe
+circle, 40 percent of the width from the centre.
 
 share-card.svg and share-card.png are the 1200 by 630 share card. Its words
 are outlines of Noto Serif Display Italic (theme/fonts, SIL OFL 1.1) and
