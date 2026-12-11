@@ -77,6 +77,9 @@ def filter_request(
 
     # pylint: disable=too-many-return-statements
     valkey_client = valkeydb.get_valkey_client()
+    if valkey_client is None:
+        # xoxd-search (TIN-9053): no Valkey, no rate limit. Fail open.
+        return None
 
     if network.is_link_local and not cfg['botdetection.ip_limit.filter_link_local']:
         logger.debug("network %s is link-local -> not monitored by ip_limit method", network.compressed)

@@ -636,6 +636,11 @@ def index():
         query = ('?' + sxng_request.query_string.decode()) if sxng_request.query_string else ''
         return redirect(url_for('search') + query, 308)
 
+    return _render_index()
+
+
+def _render_index():
+    """The home page as a visitor gets it; /readyz renders it too."""
     return render(
         # fmt: off
         'index.html',
@@ -647,7 +652,32 @@ def index():
 
 @app.route('/healthz', methods=['GET'])
 def health():
+    """The process is up. The Kubernetes probes read it. It checks nothing else."""
     return Response('OK', mimetype='text/plain')
+
+
+@app.route('/readyz', methods=['GET'])
+def readyz():
+    """The pages render (TIN-9053). This request has passed the same
+    before-request hooks as a visitor's, then renders the home page through
+    _render_index(), the code of GET /. 200 and body OK when that gives a
+    non-empty page, else 503 and body NOT READY with the exception class.
+
+    It starts no search and asks no engine, no PostgreSQL and no embed
+    gateway. It does ask Valkey for the link token, as every page does, so a
+    hung Valkey costs it the client's timeout once per retry pause. With
+    Valkey down the pages render, and so this answers 200."""
+    headers = {'Cache-Control': 'no-store'}
+    try:
+        page = _render_index()
+        ok = isinstance(page, str) and '</html>' in page
+        reason = '' if ok else 'empty page'
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.exception('readyz: the home page did not render')
+        ok, reason = False, exc.__class__.__name__
+    if ok:
+        return Response('OK', mimetype='text/plain', headers=headers)
+    return Response(f'NOT READY {reason}', status=503, mimetype='text/plain', headers=headers)
 
 
 @app.route('/client<token>.css', methods=['GET', 'POST'])
@@ -889,20 +919,25 @@ def suggest():
     ``/autocompleter`` merge replaces the list when it arrives."""
     text = sxng_request.args.get('q', '')[:200]
     items = []
-    valkey = searx.valkeydb.client()
-    # A visitor who turned autocomplete off gets nothing, and no work is done.
-    if sxng_request.preferences.get_value('autocomplete') and valkey is not None:
-        # Each miss in Valkey can cost one bge-m3 call on the shared switch.
-        if not xoxd_runtime.suggest_allowed(valkey, sxng_request.remote_addr):
-            return Response(
-                xoxd_opensearch_reply(text, []),
-                status=429,
-                mimetype='application/x-suggestions+json',
-                headers={'Retry-After': '60', 'Cache-Control': 'no-store'},
-            )
-        sxng_locale = sxng_request.preferences.get_value('language')
-        safesearch = int(sxng_request.preferences.get_value('safesearch') or 0)
-        items = xoxd_runtime.suggester(valkey).suggest(text, sxng_locale, safesearch)
+    try:
+        valkey = searx.valkeydb.client()
+        # A visitor who turned autocomplete off gets nothing, and no work is done.
+        if sxng_request.preferences.get_value('autocomplete') and valkey is not None:
+            # Each miss in Valkey can cost one bge-m3 call on the shared switch.
+            if not xoxd_runtime.suggest_allowed(valkey, sxng_request.remote_addr):
+                return Response(
+                    xoxd_opensearch_reply(text, []),
+                    status=429,
+                    mimetype='application/x-suggestions+json',
+                    headers={'Retry-After': '60', 'Cache-Control': 'no-store'},
+                )
+            sxng_locale = sxng_request.preferences.get_value('language')
+            safesearch = int(sxng_request.preferences.get_value('safesearch') or 0)
+            items = xoxd_runtime.suggester(valkey).suggest(text, sxng_locale, safesearch)
+    except Exception as exc:  # pylint: disable=broad-except
+        # TIN-9053: the typeahead answers with no words, never a 500.
+        logger.warning('suggest failed: %s', exc.__class__.__name__)
+        items = []
     response = Response(xoxd_opensearch_reply(text, items), mimetype='application/x-suggestions+json')
     response.headers['Cache-Control'] = 'private, max-age=30'
     return response
@@ -987,19 +1022,25 @@ def autocompleter():
         # neighbours (xoxd_search.suggest); Valkey keeps the merged list. The
         # merge shares the /suggest rate limit; over it, or without an
         # autocomplete backend chosen, the xoxd sources are skipped.
-        valkey = searx.valkeydb.client()
         merged = []
-        if backend_name and xoxd_runtime.suggest_allowed(valkey, sxng_request.remote_addr):
-            merged = xoxd_runtime.suggester(valkey).suggest(
-                sug_prefix,
-                sxng_locale,
-                safesearch,
-                upstream=lambda text, locale: search_autocomplete(backend_name, text, locale),
-            )
-        elif backend_name:
-            merged = search_autocomplete(backend_name, sug_prefix, sxng_locale)
-        if not merged and backend_name and not xoxd_runtime.config().suggest_enabled:
-            merged = search_autocomplete(backend_name, sug_prefix, sxng_locale)
+        try:
+            valkey = searx.valkeydb.client()
+            if backend_name and xoxd_runtime.suggest_allowed(valkey, sxng_request.remote_addr):
+                merged = xoxd_runtime.suggester(valkey).suggest(
+                    sug_prefix,
+                    sxng_locale,
+                    safesearch,
+                    upstream=lambda text, locale: search_autocomplete(backend_name, text, locale),
+                )
+            elif backend_name:
+                merged = search_autocomplete(backend_name, sug_prefix, sxng_locale)
+            if not merged and backend_name and not xoxd_runtime.config().suggest_enabled:
+                merged = search_autocomplete(backend_name, sug_prefix, sxng_locale)
+            merged = [m for m in merged if isinstance(m, str)]
+        except Exception as exc:  # pylint: disable=broad-except
+            # TIN-9053: any backend or Valkey failure gives no words, never a 500.
+            logger.warning('autocompleter failed: %s', exc.__class__.__name__)
+            merged = []
 
         for result in merged:
             # attention: this loop will change raw_text_query object and this is

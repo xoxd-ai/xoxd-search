@@ -184,6 +184,49 @@ the busy line. Neither states what the service keeps. Neither renders:
 spinner alone and About ends with its page text. `//tests:brand_test` holds
 both out until Jess writes the final words.
 
+## Health paths
+
+Two paths, TIN-9053. Both answer `text/plain`.
+
+| Path | 200 body | Failure | What it proves |
+|---|---|---|---|
+| `GET /healthz` | `OK` | no answer | The worker answers HTTP. Nothing else. The Kubernetes probes read it |
+| `GET /readyz` | `OK` | 503, `NOT READY <exception class>` | The worker renders the home page through `_render_index()`, the code of `GET /` |
+
+`/readyz` runs the same before-request hooks as a visitor's request:
+preferences, the proxy fix and the limiter when it is on. It then renders
+`index.html` with the stage, the theme, the translations and the link token.
+It sends `Cache-Control: no-store`. It proves that a page renders in the
+worker that answered, now.
+
+It does not prove that a search works. It starts no search and asks no
+engine, no PostgreSQL and no embed gateway. It does not check the other
+Granian worker, the static files or the path from the load balancer. It asks
+Valkey for the link token, as every page does. With Valkey down the pages
+render, so `/readyz` answers 200. A hung Valkey costs it the client's timeout
+once per `XOXD_VALKEY_RETRY_PAUSE`.
+
+The load balancer monitor should read `GET /readyz`, expect status 200 and
+body `OK`. Another seat points it there. Until then it reads `/healthz`.
+
+### Valkey outage
+
+Valkey is optional. With it down, never reached or hung:
+
+- Every page renders. `link_token.get_token()` returns the fixed token
+  `12345678` and never raises. `botdetection` takes its client from
+  `searx.valkeydb.client()`, so it shares the timeouts and the retry pause.
+- `/autocompleter` and `/suggest` answer 200. A backend that raises anything,
+  a saved backend whose engine is not loaded among them, gives no words.
+- The query vector cache turns off while `client()` is `None` and comes back
+  with the next client. A search during the pause asks Valkey nothing.
+- The first request after Valkey hangs pays the ping and one reconnect, about
+  2 seconds at the defaults. Then one request per retry pause pays one
+  reconnect, about 1 second. A refused connection costs nothing measurable.
+- `searx/valkeydb.py` builds and pings a client of its own and publishes it
+  only when it answered. One thread dials at a time. Any error while building
+  or pinging counts as unavailable.
+
 ## Home page stage and footer row
 
 Jess's rulings of December 10, 2026 (TIN-9053): "Home page only", "Footer
@@ -478,7 +521,10 @@ images cannot share the table:
   `SET hnsw.iterative_scan`. That includes 0003 and 0004. Every cache and suggest test runs on `FakeDB`.
   The proof is a pgvector-backed test on the GF cell.
 - No test boots `searx.webapp`. `//tests:version_test` proves `searx.version`
-  imports without git; the full app import needs the image's venv.
+  imports without git; the full app import needs the image's venv. The
+  Valkey outage fixes were run on the pinned image's own code under
+  bubblewrap, with the changed files laid over it (TIN-9053, xoxd-search
+  PR body). `//tests:valkey_test` pins them with stand-ins.
 - "Save these settings as a link" on the preferences page has not been seen
   in a browser. Its two new strings go through gettext and have no
   translation yet, so every locale shows them in English.

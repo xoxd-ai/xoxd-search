@@ -3,6 +3,10 @@
 
 Kubernetes-hardened fork: graceful degradation when Valkey is unavailable
 instead of raising ValueError. Returns None so callers can fail-open.
+
+xoxd-search (TIN-9053): the client comes from searx.valkeydb.client(), so
+botdetection reconnects, times out and pauses with the rest of the process.
+The client set at init is used only when searx.valkeydb has no Valkey URL.
 """
 
 import logging
@@ -29,12 +33,16 @@ def get_valkey_client() -> valkey.Valkey | None:
     ip_limit filter. This fork returns None so the limiter can degrade
     gracefully (skip rate limiting rather than 500).
     """
+    from searx import valkeydb as shared  # pylint: disable=import-outside-toplevel
+
+    if shared._VALKEY_URL:  # pylint: disable=protected-access
+        return shared.client()
     if CLIENT is None:
         logger.debug("No Valkey connection available for botdetection")
         return None
     try:
         CLIENT.ping()
         return CLIENT
-    except (valkey.exceptions.ValkeyError, ConnectionError):
+    except Exception:  # pylint: disable=broad-except
         logger.warning("Valkey ping failed in botdetection, returning None")
         return None
