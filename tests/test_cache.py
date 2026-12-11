@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import hashlib
 import json
@@ -1059,3 +1060,79 @@ def test_extras_never_replay_as_results_and_do_not_count():
     assert rc.store(params(), rows, None)
     assert db.rows[params().key]["count"] == 1
     assert rc.lookup(params()).results == rows
+
+
+# --- embed spaces: the served id and the stored tag (TIN-9155) -------------------
+
+OLD_ID, NEW_ID = "bge-m3-q8_0", "bge-m3-q8_0-search"
+PAIR = ((NEW_ID, OLD_ID),)
+FLIP_TABLE = {"rust async": axis(1), "async rust": axis(1, tilt=0.2, j=2)}
+
+
+def _store_under(db, model, query="rust async", url="https://tokio.test", **kw):
+    emb, _, cfg = client(FLIP_TABLE, embed_model=model, **kw)
+    rc = cache.ResultCache(db, emb, cfg)
+    p = params(query)
+    found = rc.lookup(p)
+    assert found.kind == "miss" and found.embedding is not None
+    assert rc.store(p, [{"url": url}], found.embedding)
+    return p
+
+
+def test_a_paired_id_reads_the_vectors_of_its_space():
+    db = FakeDB()
+    stored = _store_under(db, OLD_ID)
+    assert db.rows[stored.key]["model"] == OLD_ID
+    emb, gw, cfg = client(FLIP_TABLE, embed_model=NEW_ID, embed_spaces=PAIR)
+    assert cfg.embed_space == OLD_ID
+    found = cache.ResultCache(db, emb, cfg).lookup(params("async rust"))
+    assert found.kind == "semantic" and found.results == [{"url": "https://tokio.test"}]
+    # The call names the route that embeds. The lookup names the space.
+    assert [body["model"] for _, body, _ in gw.requests] == [NEW_ID]
+
+
+def test_a_paired_id_stores_the_space_tag_not_its_own_id():
+    db = FakeDB()
+    stored = _store_under(db, NEW_ID, embed_spaces=PAIR)
+    assert db.rows[stored.key]["model"] == OLD_ID
+    # The old id reads it back: the flip can be rolled back warm.
+    emb, _, cfg = client(FLIP_TABLE, embed_model=OLD_ID, embed_spaces=PAIR)
+    assert cache.ResultCache(db, emb, cfg).lookup(params("async rust")).kind == "semantic"
+
+
+def test_an_unpaired_id_never_reads_another_ids_vectors():
+    db = FakeDB()
+    _store_under(db, OLD_ID)
+    # No pair at all, and a pair that names some other id: both fail closed.
+    for spaces in ((), (("bge-m3-q4_k_m", OLD_ID),)):
+        emb, gw, cfg = client(FLIP_TABLE, embed_model=NEW_ID, embed_spaces=spaces)
+        assert cfg.embed_space == NEW_ID
+        found = cache.ResultCache(db, emb, cfg).lookup(params("async rust"))
+        assert found.kind == "miss" and found.embedding is not None, spaces
+        assert [body["model"] for _, body, _ in gw.requests] == [NEW_ID]
+
+
+def test_a_mixed_store_answers_each_space_from_its_own_rows():
+    db = FakeDB()
+    old = _store_under(db, OLD_ID, query="rust async", url="https://old.test")
+    other = _store_under(db, "e5-large", query="async rust", url="https://other.test")
+    assert {db.rows[old.key]["model"], db.rows[other.key]["model"]} == {OLD_ID, "e5-large"}
+    # The new id, paired, finds only the bge-m3 row, though the e5 row has the
+    # nearer vector for "async rust".
+    emb, _, cfg = client(FLIP_TABLE, embed_model=NEW_ID, embed_spaces=PAIR)
+    rc = cache.ResultCache(db, emb, cfg)
+    # "async rust" has an exact row of its own, and an exact hit has no space.
+    assert rc.lookup(params("async rust")).results == [{"url": "https://other.test"}]
+    found = rc._nearest(params("x"), FLIP_TABLE["async rust"])
+    assert found is not None and json.loads(found[1]) == [{"url": "https://old.test"}]
+    # Unpaired, the new id finds neither row.
+    emb, _, cfg = client(FLIP_TABLE, embed_model=NEW_ID)
+    assert cache.ResultCache(db, emb, cfg)._nearest(params("x"), FLIP_TABLE["async rust"]) is None
+    # A late vector is tagged with the space as well.
+    emb, _, cfg = client(FLIP_TABLE, embed_model=NEW_ID, embed_spaces=PAIR)
+    late = params("late query")
+    db.rows[late.key] = dict(db.rows[old.key], vec=None, model=None)
+    fut = concurrent.futures.Future()
+    fut.set_result(axis(3))
+    cache.ResultCache(db, emb, cfg)._attach_vector(late, fut)
+    assert db.rows[late.key]["model"] == OLD_ID

@@ -24,6 +24,7 @@ from fakes import FakeDB, FakeGateway, FakeValkey, axis  # noqa: E402
 import xoxd_search.brand as brand_mod  # noqa: E402
 import xoxd_search.cache as cache_mod  # noqa: E402
 import xoxd_search.clients as clients_mod  # noqa: E402
+import xoxd_search.counters as counters_mod  # noqa: E402
 import xoxd_search.marks as marks_mod  # noqa: E402
 import xoxd_search.migrate as migrate_mod  # noqa: E402
 import xoxd_search.runtime as runtime_mod  # noqa: E402
@@ -91,6 +92,70 @@ def test_one_execution_then_stored_answers():
     assert sug.suggest("sour", "en") == ["how to bake sourdough"]  # neighbour of the cached query
     body = json.loads(suggest_mod.opensearch_reply("sour", sug.suggest("sour", "en")))
     assert body == ["sour", ["how to bake sourdough"]]
+
+
+def test_a_cached_answer_survives_the_embed_id_flip_under_a_pair(monkeypatch):
+    """TIN-9155. The app's own builders read the Deployment env twice: before
+    and after XOXD_EMBED_MODEL moves to the search entry. One database and one
+    Valkey stand for the shared backends. Under XOXD_EMBED_SPACES the paraphrase
+    is a semantic hit and the repeat needs no embed call. Without the pair the
+    new id reads nothing stored under the old one."""
+    import types
+
+    db, vk = FakeDB(), FakeValkey()
+    with db.connection() as conn:
+        migrate_mod.apply(conn)
+    fake_psycopg_pool = types.ModuleType("psycopg_pool")
+    fake_psycopg_pool.ConnectionPool = lambda *a, **kw: db
+    monkeypatch.setitem(sys.modules, "psycopg_pool", fake_psycopg_pool)
+    table = {"how to bake sourdough": axis(7), "sourdough baking guide": axis(7, tilt=0.15, j=8)}
+    base = {
+        "SEARXNG_PG_CACHE_URL": "postgresql://cache.test/searxng",
+        "XOXD_EMBED_URL": "https://models-xoxd.models.svc.cluster.local:443/v1/embeddings",
+        "XOXD_EMBED_SPACES": "bge-m3-q8_0-search=bge-m3-q8_0",
+    }
+
+    def boot(env):
+        for k in ("XOXD_EMBED_MODEL", "XOXD_EMBED_SPACES"):
+            monkeypatch.delenv(k, raising=False)
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        runtime_mod.reset()
+        gw = FakeGateway(table)
+        rc = runtime_mod.result_cache()
+        rc.embedder = EmbedClient(runtime_mod.config(), transport=gw)
+        rc.use_valkey(vk)
+        return rc, gw
+
+    def search(rc, q, page=1):
+        p = cache_mod.SearchParams(q, "general", "en", page, 0)
+        found = rc.lookup(p)
+        if found.results is None:
+            rc.store(p, [{"url": "https://bread.test", "title": "Sourdough"}], found.embedding)
+        return found.kind
+
+    try:
+        rc, gw = boot({**base, "XOXD_EMBED_MODEL": "bge-m3-q8_0"})
+        assert search(rc, "how to bake sourdough") == "miss"
+        assert search(rc, "how to bake sourdough") == "exact"
+        assert [b["model"] for _, b, _ in gw.requests] == ["bge-m3-q8_0"]
+
+        rc, gw = boot({**base, "XOXD_EMBED_MODEL": "bge-m3-q8_0-search"})
+        assert runtime_mod.config().embed_space == "bge-m3-q8_0"
+        assert search(rc, "sourdough baking guide") == "semantic"
+        # Page 2 has no row of its own; its vector comes from Valkey.
+        assert search(rc, "how to bake sourdough", page=2) == "miss"
+        assert [b["model"] for _, b, _ in gw.requests] == ["bge-m3-q8_0-search"]
+        assert rc.counters.snapshot()[counters_mod.VECTOR_HIT] == 1
+
+        unpaired = {k: v for k, v in base.items() if k != "XOXD_EMBED_SPACES"}
+        rc, gw = boot({**unpaired, "XOXD_EMBED_MODEL": "bge-m3-q8_0-search"})
+        assert runtime_mod.config().embed_space == "bge-m3-q8_0-search"
+        vk.data.clear()
+        assert search(rc, "sourdough baking guide") == "miss"
+        assert [b["model"] for _, b, _ in gw.requests] == ["bge-m3-q8_0-search"]
+    finally:
+        runtime_mod.reset()
 
 
 def test_runtime_builds_nothing_without_backends(monkeypatch):

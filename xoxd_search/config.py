@@ -54,6 +54,28 @@ def _bool(env: t.Mapping[str, str], key: str, default: bool) -> bool:
     raise ValueError(f"{key} must be a boolean, got {raw!r}")
 
 
+def parse_embed_spaces(raw: str) -> tuple[tuple[str, str], ...]:
+    """``XOXD_EMBED_SPACES``: comma separated ``served=space`` pairs.
+
+    Each pair says that the gateway id ``served`` returns vectors of the space
+    tagged ``space``. The pairs are sorted, so two spellings of one mapping
+    compare equal. Empty: no pairs, and every id is a space of its own."""
+    pairs: dict[str, str] = {}
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        served, sep, space = (part.strip() for part in item.partition("="))
+        if not sep or not served or not space:
+            raise ValueError(f"XOXD_EMBED_SPACES entries are served=space, got {item!r}")
+        if any(c.isspace() for c in served + space):
+            raise ValueError(f"XOXD_EMBED_SPACES entries hold no spaces, got {item!r}")
+        if served in pairs:
+            raise ValueError(f"XOXD_EMBED_SPACES names {served!r} twice")
+        pairs[served] = space
+    return tuple(sorted(pairs.items()))
+
+
 def _pool_default(env: t.Mapping[str, str]) -> int:
     """One connection per request thread: GRANIAN_BLOCKING_THREADS when it is
     a positive number, else 5. A search then never waits for a connection
@@ -85,7 +107,14 @@ class Config:
 
     # Embedding gateway (fuzzy models-switch, POST /v1/embeddings).
     embed_url: str = ""
+    # The id the gateway serves, sent as "model" in each embed call.
     embed_model: str = EMBED_MODEL
+    # Gateway ids that return vectors of one space, as (served id, space tag)
+    # pairs (XOXD_EMBED_SPACES). A stored vector carries the space tag in the
+    # embed_model column and in its Valkey key, never the served id. An id
+    # with no pair is a space of its own, so a new id reads no vector stored
+    # under another id until a pair says the two are one space. TIN-9155.
+    embed_spaces: tuple[tuple[str, str], ...] = ()
     embed_dimensions: int = EMBED_DIMENSIONS
     embed_token_file: str = ""
     embed_ca_file: str = ""
@@ -176,6 +205,12 @@ class Config:
     two_phase_html: bool = False
 
     @property
+    def embed_space(self) -> str:
+        """The tag stored with each vector of ``embed_model`` and matched by
+        every lookup: its pair in ``embed_spaces``, else the id itself."""
+        return dict(self.embed_spaces).get(self.embed_model, self.embed_model)
+
+    @property
     def embedding_enabled(self) -> bool:
         return bool(self.embed_url)
 
@@ -189,6 +224,8 @@ class Config:
             self,
             embed_url=self.suggest_embed_url,
             embed_model=self.suggest_embed_model,
+            # The small space has its own column and no pairs.
+            embed_spaces=(),
             embed_dimensions=self.suggest_embed_dimensions,
             embed_timeout=self.suggest_embed_timeout,
         )
@@ -218,6 +255,7 @@ class Config:
             pg_pool_timeout=_float(env, "XOXD_PG_POOL_TIMEOUT", cls.pg_pool_timeout),
             embed_url=env.get("XOXD_EMBED_URL", "").strip(),
             embed_model=env.get("XOXD_EMBED_MODEL", "").strip() or EMBED_MODEL,
+            embed_spaces=parse_embed_spaces(env.get("XOXD_EMBED_SPACES", "")),
             embed_dimensions=_int(env, "XOXD_EMBED_DIMENSIONS", EMBED_DIMENSIONS),
             embed_token_file=env.get("XOXD_EMBED_TOKEN_FILE", "").strip(),
             embed_ca_file=env.get("XOXD_EMBED_CA_FILE", "").strip(),
@@ -276,7 +314,15 @@ class Config:
             )
         if self.suggest_embed_url and not self.suggest_embed_url.startswith(("https://", "http://")):
             raise ValueError("XOXD_SUGGEST_EMBED_URL must be an http or https URL")
-        if self.suggest_embed_url and self.suggest_embed_model == self.embed_model:
+        spaces = dict(self.embed_spaces)
+        for served, space in self.embed_spaces:
+            # One hop only: a space tag that is itself a served id must be its
+            # own space, so no id reaches a space through a chain of pairs.
+            if spaces.get(space, space) != space:
+                raise ValueError(
+                    f"XOXD_EMBED_SPACES maps {served!r} to {space!r}, which maps on to {spaces[space]!r}"
+                )
+        if self.suggest_embed_url and self.suggest_embed_model in (self.embed_model, self.embed_space):
             raise ValueError("XOXD_SUGGEST_EMBED_MODEL must differ from XOXD_EMBED_MODEL: the two spaces never mix")
         if not 0.0 < self.suggest_embed_threshold < 1.0:
             raise ValueError("XOXD_SUGGEST_EMBED_THRESHOLD must be a cosine distance between 0 and 1")

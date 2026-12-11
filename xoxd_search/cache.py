@@ -4,7 +4,7 @@
 A search first looks up its exact key: query, categories, language, page,
 safe-search level, time range and the sorted list of engines it asks. On a miss
 it embeds the query through the gateway and asks the HNSW cosine index for the
-nearest cached query with the same filters and embedding model. A neighbour
+nearest cached query with the same filters and embedding space. A neighbour
 closer than ``semantic_threshold`` answers the search. A search that ran its
 engines stores its first 50 results, its vector and a TTL chosen by category.
 
@@ -490,7 +490,7 @@ class ResultCache:
             return
         if self.vectors is not None and self.vectors.valkey is valkey:
             return
-        self.vectors = VectorCache(valkey, self.cfg.embed_model, self.cfg.embed_dimensions, self.cfg.embed_vector_ttl)
+        self.vectors = VectorCache(valkey, self.cfg.embed_space, self.cfg.embed_dimensions, self.cfg.embed_vector_ttl)
 
     def _embed_and_keep(self, query: str) -> tuple[list[float] | None, str | None]:
         """Ask the gateway, and keep a vector it returns in Valkey."""
@@ -619,7 +619,7 @@ class ResultCache:
                 SEMANTIC_SQL,
                 {
                     "vec": vector_literal(vec),
-                    "model": self.cfg.embed_model,
+                    "model": self.cfg.embed_space,
                     "categories": params.categories,
                     "language": params.language,
                     "pageno": params.pageno,
@@ -757,7 +757,7 @@ class ResultCache:
         try:
             with self.pool.connection() as conn:
                 conn.execute(
-                    VECTOR_SQL, {"vec": vector_literal(vec), "model": self.cfg.embed_model, "key": params.key}
+                    VECTOR_SQL, {"vec": vector_literal(vec), "model": self.cfg.embed_space, "key": params.key}
                 )
         except Exception as exc:  # pylint: disable=broad-except
             log.info("late vector not stored: %s", exc.__class__.__name__)
@@ -786,7 +786,7 @@ class ResultCache:
                         "count": main_count(results),
                         "results": json.dumps(results, ensure_ascii=False),
                         "vec": vector_literal(embedding) if embedding is not None else None,
-                        "model": self.cfg.embed_model if embedding is not None else None,
+                        "model": self.cfg.embed_space if embedding is not None else None,
                         "ttl": ttl,
                     },
                 )
