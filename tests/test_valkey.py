@@ -287,7 +287,7 @@ import json  # noqa: E402
 import logging  # noqa: E402
 import threading  # noqa: E402
 
-from fakes import FakeGateway, FakeValkey, axis  # noqa: E402
+from fakes import FakeGateway, FakeValkey, ReadOnlyValkey, axis  # noqa: E402
 
 from xoxd_search import cache  # noqa: E402
 from xoxd_search.embed import EmbedClient  # noqa: E402
@@ -831,6 +831,25 @@ def test_autocompleter_answers_an_empty_list_when_the_backend_raises():
 
     resp = _view("autocompleter", _typeahead_names(NoValkey, backend))()
     assert resp["status"] == 200 and json.loads(resp["body"])[1] == []
+
+
+def test_suggest_answers_when_valkey_refuses_writes():
+    # TIN-9053: with Valkey refusing writes the rate limit's INCR failed and
+    # /suggest answered 429. It now answers 200 with the typeahead's words.
+    class Runtime(_BrokenRuntime):
+        @staticmethod
+        def suggest_allowed(valkey, client):
+            return clients.RateLimiter(valkey, 60, clients.ClientCounter(valkey)).allow(client)
+
+        @staticmethod
+        def suggester(valkey):
+            return types.SimpleNamespace(suggest=lambda text, locale, safesearch: ["test", "tea"])
+
+    names = _typeahead_names(Runtime)
+    names["searx"].valkeydb.client = lambda: ReadOnlyValkey()
+    resp = _view("suggest", names)()
+    assert resp["status"] == 200
+    assert json.loads(resp["body"]) == ["te", ["test", "tea"]]
 
 
 def test_suggest_answers_an_empty_list_when_the_typeahead_raises():

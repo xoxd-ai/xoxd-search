@@ -271,6 +271,28 @@ class FakeValkey:
         return True
 
 
+class ResponseError(Exception):
+    """valkey.exceptions.ResponseError: Valkey answered with an error reply."""
+
+
+class ReadOnlyError(ResponseError):
+    pass
+
+
+class ReadOnlyValkey(FakeValkey):
+    """A replica, or a primary under MISCONF: reads answer, writes are refused."""
+
+    def __init__(self, salt: bool = True):
+        super().__init__()
+        if salt:
+            self.strings["xoxd:clients:salt:v1"] = "ab" * 32
+
+    def _refuse(self, *a, **k):
+        raise ReadOnlyError("READONLY You can't write against a read only replica.")
+
+    set = setex = pfadd = incr = expire = _refuse
+
+
 class FakePipeline:
     """Queues pfcount calls and answers them in one ``execute`` round trip."""
 

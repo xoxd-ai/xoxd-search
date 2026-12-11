@@ -79,7 +79,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_SUGGEST_EMBED_TIMEOUT` | One deadline for a typeahead embed call, default 0.3 seconds |
 | `XOXD_SUGGEST_EMBED_THRESHOLD` | Cosine distance under which a cached query is a neighbour in the small space, default 0.1 |
 | `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
-| `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit |
+| `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit. When Valkey refuses the count's write (READONLY, MISCONF or OOM), the request is answered without the limit |
 | `XOXD_VALKEY_CONNECT_TIMEOUT` | Seconds the Valkey client waits to connect, default 1. valkey-py's own default is 5. A timeout counts as "Valkey unavailable" (`searx/valkeydb.py`) |
 | `XOXD_VALKEY_TIMEOUT` | Seconds the Valkey client waits for each reply, default 1 |
 | `XOXD_VALKEY_RETRY_PAUSE` | Seconds after a failed Valkey reconnect in which the process does not dial again, default 5. Callers see no Valkey and fail open |
@@ -221,6 +221,10 @@ Valkey is optional. With it down, never reached or hung:
   `searx.valkeydb.client()`, so it shares the timeouts and the retry pause.
 - `/autocompleter` and `/suggest` answer 200. A backend that raises anything,
   a saved backend whose engine is not loaded among them, gives no words.
+- A Valkey that answers reads and refuses writes (a READONLY replica,
+  MISCONF or OOM) leaves `/suggest` answering 200 from what it can read. The
+  rate limit lets the request through without its count, as search does
+  without Valkey (`clients.RateLimiter`). A timeout still refuses.
 - The query vector cache turns off while `client()` is `None` and comes back
   with the next client. A search during the pause asks Valkey nothing.
 - The first request after Valkey hangs pays the ping and one reconnect, about

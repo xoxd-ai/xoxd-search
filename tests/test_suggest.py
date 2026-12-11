@@ -9,9 +9,11 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).absolute().parent))
 
-from fakes import FakeDB, FakeGateway, FakeValkey, axis  # noqa: E402
+from fakes import FakeDB, FakeGateway, FakeValkey, ReadOnlyValkey, axis  # noqa: E402
 
 from xoxd_search import cache, clients, suggest  # noqa: E402
 from xoxd_search.config import Config  # noqa: E402
@@ -289,6 +291,21 @@ def test_rate_limiter_caps_each_client_per_minute():
             raise ConnectionError
 
     assert not clients.RateLimiter(Broken(), per_minute=3).allow("203.0.113.7")
+
+
+@pytest.mark.parametrize("salt", [True, False])
+def test_rate_limiter_lets_requests_through_when_valkey_refuses_writes(salt):
+    # TIN-9053: /suggest answered 429 to everyone while Valkey refused writes.
+    # It now answers without the limiter state, as search does without Valkey.
+    rl = clients.RateLimiter(ReadOnlyValkey(salt=salt), per_minute=1)
+    assert [rl.allow("203.0.113.7", now=600) for _ in range(3)] == [True, True, True]
+    # A timeout or a dropped connection still refuses.
+
+    class Down(FakeValkey):
+        def incr(self, key):
+            raise TimeoutError
+
+    assert not clients.RateLimiter(Down(), per_minute=1).allow("203.0.113.7")
 
 
 # --- G9: one shared deadline, pipelined pfcount ----------------------------------
