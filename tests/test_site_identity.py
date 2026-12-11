@@ -496,7 +496,8 @@ def render_result(template_name: str, **fields) -> str:
     from urllib.parse import urlparse
 
     result = dict(fields)
-    result["parsed_url"] = urlparse(result["url"])
+    # As searx.result_types: no page address, no parsed_url.
+    result["parsed_url"] = urlparse(result["url"]) if result.get("url") else None
     result.setdefault("engines", ["e"])
     ctx = dict(
         result=result,
@@ -563,7 +564,26 @@ def test_image_thumbnail_is_hidden_beside_its_title_and_source(title):
 def test_image_detail_link_is_named_when_the_result_has_no_title():
     images = (TEMPLATES / "result_templates/images.html").read_text()
     # The full-size link holds only the picture, so its alt is its name.
-    assert 'alt="{{ result.title | striptags or result.parsed_url.netloc }}">' in images
+    assert 'alt="{{ result.title | striptags or source_host }}">' in images
+
+
+@pytest.mark.parametrize(
+    "url,img_src,host",
+    [
+        ("https://example.org/p", "https://img.example.net/full.jpg", "example.org"),
+        ("", "https://img.example.net/full.jpg", "img.example.net"),
+        ("", "//cdn.example.net:8443/a/b.jpg", "cdn.example.net:8443"),
+        ("", "https://user@img.example.net/full.jpg", "img.example.net"),
+    ],
+)
+def test_untitled_image_without_a_page_address_is_named_by_the_picture_host(url, img_src, host):
+    # TIN-9053 review: 14 of 198 image results had no title and no url, so the
+    # main link and the full-size link had no accessible name.
+    html = render_result("images.html", url=url, title="", img_src=img_src, thumbnail_src=img_src)
+    link = html[html.index("<a ") : html.index("</a>")]
+    assert f'<span class="source">{host}</span>' in link
+    full = re.search(r'<a class="result-images-source"[^>]*>\s*<img [^>]*>', html, re.S).group(0)
+    assert f'alt="{host}"' in full, full
 
 
 def test_engine_tooltip_has_no_empty_link():
@@ -615,11 +635,18 @@ def test_share_card_alt_names_the_bird_as_drawn():
     assert h.meta["og:image:alt"] == h.meta["twitter:image:alt"] == alt
 
 
-def test_new_strings_have_no_translation_yet():
+def test_new_strings_are_in_the_catalogue_template_with_no_translation_yet():
     used = set()
     for path in TEMPLATES.rglob("*.html"):
         used |= set(re.findall(r"_\('([^']+)'\)", path.read_text()))
     assert set(site_meta.NEW_STRINGS) <= used
+    # messages.pot is what the translation pass reads. Each string has one
+    # entry there, with an empty msgstr as every template entry has.
+    pot = (SEARX / "translations/messages.pot").read_text()
+    for msgid in site_meta.NEW_STRINGS:
+        assert pot.count(f'\nmsgid "{msgid}"\n') == 1, msgid
+        assert f'\nmsgid "{msgid}"\nmsgstr ""\n' in pot, msgid
+    assert pot.endswith('msgstr ""\n\n')
     for po in (SEARX / "translations").glob("*/LC_MESSAGES/messages.po"):
         msgids = set(re.findall(r'^msgid "(.*)"$', po.read_text(errors="replace"), re.M))
         assert not set(site_meta.NEW_STRINGS) & msgids, po
