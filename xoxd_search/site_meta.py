@@ -82,6 +82,7 @@ def share(endpoint: str, page_url: str, index_url: str, static_url: str) -> dict
     }
 
 # Interface strings this change adds to the templates through gettext
-# (TIN-9053). No catalogue has them yet, so every locale shows them in
-# English until the translation pass.
+# (TIN-9053). Each has an entry in searx/translations/messages.pot, the
+# catalogue template. No locale's messages.po translates them yet, so every
+# locale shows them in English until the translation pass.
 NEW_STRINGS = ("Close", "Previous image", "Next image")

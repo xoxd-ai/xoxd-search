@@ -79,7 +79,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_SUGGEST_EMBED_TIMEOUT` | One deadline for a typeahead embed call, default 0.3 seconds |
 | `XOXD_SUGGEST_EMBED_THRESHOLD` | Cosine distance under which a cached query is a neighbour in the small space, default 0.1 |
 | `XOXD_SUGGEST_MIN_HITS` | Distinct clients that must search a query's exact text before the typeahead offers it, default 2. Counted in Valkey (`xoxd_search/clients.py`); without Valkey no cached query is offered |
-| `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit. When Valkey refuses the count's write (READONLY, MISCONF or OOM), the request is answered without the limit |
+| `XOXD_SUGGEST_RATE_PER_MINUTE` | `/suggest` requests per client and minute, default 60. Over it: 429. The `/autocompleter` merge shares the limit. When Valkey refuses the count's write with READONLY, MISCONF or OOM, the request is answered without the limit and the process logs a warning, at most one a minute. Any other Valkey error answers 429 |
 | `XOXD_VALKEY_CONNECT_TIMEOUT` | Seconds the Valkey client waits to connect, default 1. valkey-py's own default is 5. A timeout counts as "Valkey unavailable" (`searx/valkeydb.py`) |
 | `XOXD_VALKEY_TIMEOUT` | Seconds the Valkey client waits for each reply, default 1 |
 | `XOXD_VALKEY_RETRY_PAUSE` | Seconds after a failed Valkey reconnect in which the process does not dial again, default 5. Callers see no Valkey and fail open |
@@ -224,7 +224,9 @@ Valkey is optional. With it down, never reached or hung:
 - A Valkey that answers reads and refuses writes (a READONLY replica,
   MISCONF or OOM) leaves `/suggest` answering 200 from what it can read. The
   rate limit lets the request through without its count, as search does
-  without Valkey (`clients.RateLimiter`). A timeout still refuses.
+  without Valkey (`clients.RateLimiter`), and logs the warning `suggest rate
+  limit off`, at most one a minute per process. Any other error reply, such
+  as NOPERM or WRONGTYPE, and a timeout still refuse.
 - The query vector cache turns off while `client()` is `None` and comes back
   with the next client. A search during the pause asks Valkey nothing.
 - The first request after Valkey hangs pays the ping and one reconnect, about
@@ -407,8 +409,10 @@ TIN-9053. Jess saw that the favicon and the alt text had not gone live.
   as font outlines. Regenerating it needs fontTools and brotli (see the
   tool's docstring).
 - Every `<img>` in the templates has an alt. A result's favicon is
-  decorative. A thumbnail takes the result title. Three new strings have no
-  translation yet: `site_meta.NEW_STRINGS`.
+  decorative. A thumbnail is hidden beside its title link. An image result
+  with no title and no page address is named by the host of the picture.
+  Three new strings, `site_meta.NEW_STRINGS`, have entries in
+  `searx/translations/messages.pot` and no translation yet.
 - `//tests:site_identity_test` holds all of this.
 
 ## Typeahead embedder

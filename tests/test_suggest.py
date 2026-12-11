@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import threading
 import time
@@ -306,6 +307,80 @@ def test_rate_limiter_lets_requests_through_when_valkey_refuses_writes(salt):
             raise TimeoutError
 
     assert not clients.RateLimiter(Down(), per_minute=1).allow("203.0.113.7")
+
+
+class ResponseError(Exception):
+    """valkey.exceptions.ResponseError, matched by class name as in clients."""
+
+
+class OutOfMemoryError(ResponseError):
+    pass
+
+
+class NoPermissionError(ResponseError):
+    pass
+
+
+def _refusing(exc):
+    class Refusing(FakeValkey):
+        def incr(self, key):
+            raise exc
+
+    return Refusing()
+
+
+# What valkey-py 6.1.1 raises for each reply (valkey/_parsers/base.py): OOM
+# becomes OutOfMemoryError without its code, MISCONF stays a ResponseError
+# with its code.
+REFUSED = [
+    OutOfMemoryError("command not allowed when used memory > 'maxmemory'."),
+    ResponseError("MISCONF Valkey is configured to save RDB snapshots, but it's currently unable to persist to disk."),
+    ResponseError("READONLY You can't write against a read only replica."),
+]
+NOT_REFUSED = [
+    NoPermissionError("this user has no permissions to run the 'incr' command"),
+    ResponseError("WRONGTYPE Operation against a key holding the wrong kind of value"),
+    ResponseError("ERR value is not an integer or out of range"),
+    ResponseError(""),
+    TimeoutError("Timeout reading from socket"),
+]
+
+
+@pytest.mark.parametrize("exc", REFUSED, ids=lambda e: type(e).__name__ + ":" + str(e)[:8])
+def test_rate_limiter_fails_open_only_on_readonly_misconf_and_oom(exc, caplog, monkeypatch):
+    monkeypatch.setattr(clients.RateLimiter, "_last_refusal_warning", None)
+    rl = clients.RateLimiter(_refusing(exc), per_minute=1)
+    with caplog.at_level(logging.WARNING, logger="xoxd_search.clients"):
+        assert [rl.allow("203.0.113.7", now=600) for _ in range(3)] == [True, True, True]
+    # The limit is off, so an operator sees it: one warning, not one per request.
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1, warnings
+    assert "rate limit off" in warnings[0].getMessage()
+    assert type(exc).__name__ in warnings[0].getMessage()
+    assert "203.0.113" not in caplog.text
+
+
+@pytest.mark.parametrize("exc", NOT_REFUSED, ids=lambda e: type(e).__name__ + ":" + str(e)[:8])
+def test_rate_limiter_refuses_on_every_other_error(exc, caplog):
+    # NOPERM from an ACL mistake or WRONGTYPE from a key collision must not
+    # turn the limit off without a sign.
+    with caplog.at_level(logging.WARNING, logger="xoxd_search.clients"):
+        assert not clients.RateLimiter(_refusing(exc), per_minute=1).allow("203.0.113.7", now=600)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_rate_limiter_warns_again_after_the_interval(caplog, monkeypatch):
+    monkeypatch.setattr(clients.RateLimiter, "_last_refusal_warning", None)
+    clock = [1000.0]
+    monkeypatch.setattr(clients.time, "monotonic", lambda: clock[0])
+    rl = clients.RateLimiter(ReadOnlyValkey(), per_minute=1)
+    with caplog.at_level(logging.WARNING, logger="xoxd_search.clients"):
+        rl.allow("a", now=600)
+        clock[0] += clients.REFUSAL_WARN_INTERVAL - 1
+        rl.allow("a", now=600)
+        clock[0] += 2
+        rl.allow("a", now=600)
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 2
 
 
 # --- G9: one shared deadline, pipelined pfcount ----------------------------------

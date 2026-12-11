@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import threading
 import time
 import typing as t
 
@@ -94,12 +95,28 @@ class ClientCounter:
             return 0
 
 
+# The error replies of a Valkey that is up, answers reads and refuses writes:
+# a READONLY replica, MISCONF after a failed save and an OOM refusal.
+# valkey-py 6.1.1 (searx/requirements.txt) maps READONLY to ReadOnlyError and
+# OOM to OutOfMemoryError and strips the code from the message. It raises
+# MISCONF as a plain ResponseError with the code kept (valkey/_parsers/base.py).
+REFUSAL_CODES = ("READONLY", "MISCONF", "OOM")
+_REFUSAL_CLASSES = frozenset({"ReadOnlyError", "OutOfMemoryError"})
+# One warning per process in this many seconds while the limit is off.
+REFUSAL_WARN_INTERVAL = 60.0
+
+
 def _is_refusal(exc: BaseException) -> bool:
-    """Valkey answered with an error reply: a READONLY replica, MISCONF after a
-    failed save or an OOM refusal. The server is up and reads still work.
-    valkey-py raises these as ``ResponseError`` subclasses. A timeout or a
-    dropped connection is not one."""
-    return any(cls.__name__ == "ResponseError" for cls in type(exc).__mro__)
+    """Valkey refused a write with READONLY, MISCONF or OOM. Any other error
+    reply, such as NOPERM from an ACL or WRONGTYPE from a key collision, is
+    not one, and neither is a timeout or a dropped connection."""
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    if "ResponseError" not in names:
+        return False
+    if names & _REFUSAL_CLASSES:
+        return True
+    words = str(exc).split(maxsplit=1)
+    return bool(words) and words[0] in REFUSAL_CODES
 
 
 class RateLimiter:
@@ -107,13 +124,32 @@ class RateLimiter:
 
     When Valkey refuses the count's write it lets the request through
     without the limiter state, as search does without a Valkey client
-    (TIN-9053). The embed client's own caps still bound the gateway calls.
-    A timeout or a lost connection still refuses."""
+    (TIN-9053). Only READONLY, MISCONF and OOM count as a refusal
+    (``_is_refusal``). The embed client's own caps still bound the gateway
+    calls. Any other error, a timeout or a lost connection still refuses.
+    While the limit is off the process logs a warning, at most one per
+    ``REFUSAL_WARN_INTERVAL``."""
+
+    _last_refusal_warning: float | None = None
+    _warn_lock = threading.Lock()
 
     def __init__(self, valkey: t.Any, per_minute: int, counter: ClientCounter | None = None):
         self.valkey = valkey
         self.per_minute = per_minute
         self.counter = counter or ClientCounter(valkey)
+
+    @classmethod
+    def _warn_refusal(cls, exc: BaseException) -> None:
+        now = time.monotonic()
+        with cls._warn_lock:
+            last = RateLimiter._last_refusal_warning
+            if last is not None and now - last < REFUSAL_WARN_INTERVAL:
+                return
+            RateLimiter._last_refusal_warning = now
+        log.warning(
+            "suggest rate limit off: Valkey refused the count's write (%s), requests are allowed",
+            exc.__class__.__name__,
+        )
 
     def allow(self, client: str | None, now: float | None = None) -> bool:
         if self.valkey is None or self.per_minute < 1:
@@ -126,7 +162,7 @@ class RateLimiter:
                 self.valkey.expire(key, 120)
         except Exception as exc:  # pylint: disable=broad-except
             if _is_refusal(exc):
-                log.debug("rate limit state not written, request allowed: %s", exc.__class__.__name__)
+                self._warn_refusal(exc)
                 return True
             log.debug("rate limit check failed: %s", exc.__class__.__name__)
             return False
