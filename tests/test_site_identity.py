@@ -507,6 +507,17 @@ def test_result_thumbnail_is_a_hidden_duplicate_of_the_title_link(template, titl
     assert re.search(r'<a href="' + re.escape(url) + r'" class="url_header"[^>]*>.*example\.org', html, re.S)
 
 
+@pytest.mark.parametrize("title,name", [("A <b>video</b> title", "A video title"), ("", "www.youtube.com")])
+def test_embedded_video_frame_is_named_by_the_result_title(title, name):
+    html = render_result(
+        "videos.html", url="https://www.youtube.com/watch?v=x", title=title,
+        iframe_src="https://www.youtube-nocookie.com/embed/x", content="c",
+    )
+    frames = re.findall(r"<iframe\b[^>]*>", html)
+    assert len(frames) == 1
+    assert f'title="{name}"' in frames[0], frames[0]
+
+
 @pytest.mark.parametrize("title", ["A titled picture", ""])
 def test_image_thumbnail_is_hidden_beside_its_title_and_source(title):
     html = render_result(

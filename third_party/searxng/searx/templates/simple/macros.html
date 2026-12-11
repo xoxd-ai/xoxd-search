@@ -73,8 +73,10 @@
 {%- endmacro -%}
 
 <!-- iframe that additionally sets some extra feature attrs for videos -->
+{#- xoxd-search overlay (TIN-9053): a frame needs a name, so it takes the
+    result title, else the host the frame comes from. -#}
 {%- macro iframe(iframe_src) -%}
-  <iframe data-src="{{iframe_src}}" frameborder="0" allowfullscreen
+  <iframe data-src="{{iframe_src}}" title="{{ result.title|striptags or result.parsed_url.netloc }}" frameborder="0" allowfullscreen
     {% if result.parsed_url.hostname in ("www.youtube.com", ) -%}
     allow="picture-in-picture" referrerpolicy="origin"
     {%- endif -%}
