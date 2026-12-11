@@ -12,7 +12,7 @@ from pathlib import Path
 
 import jinja2
 
-from xoxd_search import brand, default_engine, marks
+from xoxd_search import brand, default_engine, marks, site_meta
 
 ROOT = Path(__file__).absolute().parents[1]
 SEARX = ROOT / "third_party/searxng/searx"
@@ -68,6 +68,7 @@ def render(template_name: str, endpoint: str, **extra) -> str:
         xoxd_not_affiliated=marks.NOT_AFFILIATED,
         xoxd_engine_name=default_engine.SHORT_NAME,
         xoxd_engine_links=default_engine.links("en"),
+        xoxd_share=site_meta.share(endpoint, SITE + "page", SITE, SITE + "static/x.png"),
         client_settings="",
         theme="simple",
         searxng_version="2026.9.2+fd29de6c55",

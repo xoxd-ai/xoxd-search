@@ -228,6 +228,28 @@ pytest_test(
 )
 
 pytest_test(
+    name = "site_identity_test",
+    size = "small",
+    src = "test_site_identity.py",
+    data = [
+        "//image:BUILD.bazel",
+        "//theme:search_icon_sources",
+        "//theme:search_icons",
+        "//theme:share_card",
+        "//theme:stage_fonts",
+        "//third_party:searxng.vendor.json",
+        "//third_party:searxng_searx",
+        "//third_party:xoxd_theme",
+        "//tools:build_icons.py",
+    ],
+    deps = [
+        "//xoxd_search",
+        # The templates render through the real Jinja2, as SearXNG does.
+        requirement("jinja2"),
+    ],
+)
+
+pytest_test(
     name = "addons_test",
     size = "small",
     src = "test_addons.py",
@@ -254,6 +276,7 @@ test_suite(
         ":latency_test",
         ":onion_test",
         ":settings_test",
+        ":site_identity_test",
         ":smoke_test",
         ":stage_test",
         ":suggest_test",

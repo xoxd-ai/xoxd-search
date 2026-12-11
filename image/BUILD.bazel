@@ -8,7 +8,8 @@
 #   layer 3  xoxd_search (cache, embedding client, suggest, migrations) and
 #            the signed Firefox add-on in xoxd_addons/
 #   layer 4  the xoxd theme: stylesheets, typeahead, busy, save-link, stage and
-#            guide scripts, fonts, the home page photo and the search icons
+#            guide scripts, fonts, the home page photo, the search icons and
+#            the share card. The page icons are overlay files in layer 2
 #
 # The digest is //image:image.digest. Push is //image:push and needs a
 # registry write credential.
@@ -125,6 +126,13 @@ pkg_files(
     prefix = APP + "/searx/static/themes/simple/xoxd/icons",
 )
 
+# The share card (TIN-9053), beside the search icons.
+pkg_files(
+    name = "theme_share_card",
+    srcs = ["//theme:share_card"],
+    prefix = APP + "/searx/static/themes/simple/xoxd/icons",
+)
+
 pkg_files(
     name = "theme_fonts",
     srcs = ["//third_party:xoxd_theme_fonts"],
@@ -136,6 +144,7 @@ pkg_tar(
     srcs = [
         ":theme_fonts",
         ":theme_search_icons",
+        ":theme_share_card",
         ":theme_stage_fonts",
         ":theme_stage_img",
         ":theme_static",

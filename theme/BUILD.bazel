@@ -53,12 +53,21 @@ filegroup(
     ],
 )
 
+# The share card of every page's og:image (TIN-9053), drawn by
+# tools/build_icons.py. base.html names it through xoxd_search/site_meta.py.
+filegroup(
+    name = "share_card",
+    srcs = ["icons/share-card.png"],
+)
+
 # The heron SVGs tools/build_icons.py renders from. Not in the image.
 filegroup(
     name = "search_icon_sources",
     srcs = [
+        "icons/heron-square.svg",
         "icons/heron-store.svg",
         "icons/heron-tile.svg",
+        "icons/share-card.svg",
     ],
 )
 

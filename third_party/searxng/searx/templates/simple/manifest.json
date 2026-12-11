@@ -1,6 +1,9 @@
+{#- xoxd-search overlay (TIN-9053): the site's name, the heron icons and the
+    site's grounds (xoxd_search/site_meta.py, tools/build_icons.py). -#}
 {
-  "name": "{{ instance_name }}",
-  "short_name": "{{ instance_name }}",
+  "name": {{ xoxd_manifest_name|tojson }},
+  "short_name": {{ xoxd_manifest_short_name|tojson }},
+  "description": {{ xoxd_manifest_description|tojson }},
   "icons": [
     {
       "src": "{{ url_for('static', filename='img/favicon.svg', _external=True) }}",
