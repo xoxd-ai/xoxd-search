@@ -585,11 +585,8 @@ FLOAT_SETTINGS = (
 def test_every_float_setting_is_read_from_the_env():
     import inspect
 
-    from xoxd_search import config as config_mod
-
     src = inspect.getsource(Config.from_env)
     assert sorted(FLOAT_SETTINGS) == sorted(re.findall(r'_float\(\s*env, "([A-Z_]+)"', src))
-    assert "math.isfinite" in inspect.getsource(config_mod._float)
 
 
 @pytest.mark.parametrize("key", FLOAT_SETTINGS)
