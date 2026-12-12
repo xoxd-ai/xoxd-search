@@ -92,6 +92,7 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_EMBED_RETRY_AFTER_MAX` | The longest `Retry-After` honoured on a 429 or 503, default 30 seconds |
 | `XOXD_EMBED_VECTOR_TTL` | Seconds Valkey keeps a query vector, default 900. 0: off |
 | `XOXD_COUNTER_INTERVAL` | Seconds between cache counter lines in the log, default 300. 0: no line |
+| `XOXD_ENGINE_TIMING_LOG` | `true`, the default: one `engine timings:` line per search that asked engines, with each answering engine's seconds, slowest first, and each engine that did not answer with its error. No query, address or result. `false`: no line. See `xoxd_search/timing.py` |
 | `XOXD_REFRESH_AHEAD_SHARE` | The last share of a general row's hour in which an exact hit also starts one background search that stores the row anew, default 0.25. 0: off |
 | `XOXD_FIREFOX_ADDON_URL` | Where "Add to Firefox" on `/default-search` points. Empty by default. Self-hosted, Jess's ruling: `https://search.xoxd.ai/addons/firefox/great-falls-metasearch-<version>.xpi`, which shows the button only while the image has that signed file. An addons.mozilla.org page also counts. Any other value shows nothing |
 | `XOXD_ADDON_DIR` | Where the signed Firefox files are. Unset: `/usr/local/searxng/xoxd_addons`, which the image fills from `extensions/signed/` |
