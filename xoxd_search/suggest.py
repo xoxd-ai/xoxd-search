@@ -178,7 +178,7 @@ class Suggester:
             model, threshold = self.cfg.suggest_embed_model, self.cfg.suggest_embed_threshold
         elif self.embedder is not None:
             embedder, sql = self.embedder, NEIGHBOUR_SQL
-            model, threshold = self.cfg.embed_model, self.cfg.suggest_neighbour_threshold
+            model, threshold = self.cfg.embed_space, self.cfg.suggest_neighbour_threshold
         else:
             return []
         vec = embedder.embed(text)

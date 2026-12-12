@@ -40,6 +40,12 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 - The embedding space is bge-m3 (`bge-m3-q8_0`), 1024 dimensions, halfvec,
   HNSW cosine. A different model needs a new column, a migration and a new
   `embed_model` value, never a silent swap.
+- The `embed_model` column holds a space tag, not a route name. The gateway
+  id in `XOXD_EMBED_MODEL` names the route that embeds. Its pair in
+  `XOXD_EMBED_SPACES` names the tag stored with each vector and matched by
+  every lookup. An id with no pair is a space of its own. A pair is for one
+  model's weights served under two ids, never for a different model. See
+  "Embed id flip" (TIN-9155).
 - The typeahead has a second space of its own: `suggest_embedding`,
   halfvec(384), HNSW cosine, with its model in `suggest_embed_model`
   (migration 0003). It is off until `XOXD_SUGGEST_EMBED_URL` is set. The two
@@ -70,7 +76,8 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_PG_POOL_MAX` | Connections one process may hold. Unset: `GRANIAN_BLOCKING_THREADS` when that is set, else 5. See "PG pool sizing" |
 | `XOXD_PG_POOL_TIMEOUT` | Seconds a request waits for a pool connection, default 0.5. Past it the cache fails open: the search runs its engines and stores nothing |
 | `XOXD_EMBED_URL` | `https://models-xoxd.models.svc.cluster.local:443/v1/embeddings`, dialled with TLS server name `models.xoxd.ai` (`XOXD_EMBED_TLS_SERVER_NAME`) |
-| `XOXD_EMBED_MODEL` | `bge-m3-q8_0` |
+| `XOXD_EMBED_MODEL` | `bge-m3-q8_0`. The gateway id sent in each embed call |
+| `XOXD_EMBED_SPACES` | Comma separated `served=space` pairs, empty by default. A vector from `served` is stored and looked up under the tag `space`. An id with no pair is its own space. See "Embed id flip" |
 | `XOXD_EMBED_TOKEN_FILE` | The `searxng-cache` caller key, mounted from a Secret |
 | `XOXD_EMBED_CA_FILE` | The CA of the switch's in-cluster TLS listener. Unset: the image's system trust store. blahaj does not set it today, so the listener must present a publicly trusted certificate for `models.xoxd.ai`. Unproven: if it does not, every embed fails and the semantic key and neighbours stay off (exact hits still answer) |
 | `XOXD_SUGGEST_EMBED_URL` | The typeahead embedder's route. Unset, the default: typeahead neighbours use the bge-m3 space |
@@ -162,7 +169,7 @@ shared by searches and the typeahead.
   so meet the gateway's one slot, and the refused ones wait out their
   `Retry-After`.
 - A query vector is kept in Valkey under `xoxd:qvec:v1:` and a sha256 of the
-  model and the normalised text, as float16, for `XOXD_EMBED_VECTOR_TTL`.
+  space tag and the normalised text, as float16, for `XOXD_EMBED_VECTOR_TTL`.
   Every Valkey error fails open. The rows in PostgreSQL already keep each
   stored query's text and vector for up to 24 hours. The Valkey key also
   covers searches whose results were not stored, so it widens what is kept
@@ -513,6 +520,43 @@ query, so its sums and conversions would be wrong. Plugin and answerer
 answers are never stored. Plugins answer again on every hit, and `self_info`
 answers with the visitor's address. A query whose first word names an
 answerer (`random`, `avg` and the rest) reads no row.
+
+## Embed id flip
+
+TIN-9155, Jess: "build migration". The plan moves the search embeds from
+`bge-m3-q8_0` to `bge-m3-q8_0-search`: the same weights and quantization
+served from a second Deployment, so the vectors are one space. The scale
+plan reads both fuzzy catalog entries as naming one file,
+`bge-m3-q8_0.gguf` at sha256 `aa473d51`. This repository does not check it.
+
+- `Config.embed_space` is the pair of `XOXD_EMBED_MODEL` in
+  `XOXD_EMBED_SPACES`, else the id itself. The stored row, a late vector,
+  the semantic lookup, the typeahead's bge-m3 neighbours and the Valkey
+  vector key all use it. Only the embed call's `model` field uses the id.
+- It fails closed. An id with no pair reads no vector stored under another
+  id, and a pair that names another id does not count. A config whose pair
+  leads to a tag that is itself paired elsewhere is refused at start, as is
+  a typeahead model equal to the main id or its tag.
+- No schema change and no data rewrite. Live rows carry `bge-m3-q8_0`, which
+  stays the tag, so the cache and the Valkey vectors stay warm. An image from
+  before this change runs against the same rows.
+- Exact hits never read the tag, so they survive any flip.
+
+The flip, in the blahaj `tofu/stacks/searxng` env:
+
+1. Roll this image with `XOXD_EMBED_SPACES=bge-m3-q8_0-search=bge-m3-q8_0`
+   and `XOXD_EMBED_MODEL` still `bge-m3-q8_0`. Nothing changes.
+2. With the search entry admitted and the `searxng-cache` caller row moved to
+   it, set `XOXD_EMBED_MODEL=bge-m3-q8_0-search`. The pod logs `embed model
+   bge-m3-q8_0-search stores and reads vectors of space bge-m3-q8_0`.
+3. A rollback sets `XOXD_EMBED_MODEL` back. Rows stored after the flip carry
+   `bge-m3-q8_0` too, so that is warm as well.
+
+Setting `XOXD_EMBED_MODEL` without the pair is safe: semantic lookups start
+cold under the new tag and exact hits still answer. `//tests:cache_test`,
+`//tests:settings_test` and `//tests:smoke_test` hold this. The smoke test
+reads the env through `runtime.config()` and `runtime.result_cache()` on
+fakes. It does not boot `searx.webapp`.
 
 ## Cache schema rollout and rollback
 

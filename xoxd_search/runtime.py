@@ -28,7 +28,10 @@ _STATE: dict[str, t.Any] = {}
 def config() -> Config:
     with _LOCK:
         if "config" not in _STATE:
-            _STATE["config"] = Config.from_env()
+            cfg = Config.from_env()
+            if cfg.embedding_enabled and cfg.embed_space != cfg.embed_model:
+                log.info("embed model %s stores and reads vectors of space %s", cfg.embed_model, cfg.embed_space)
+            _STATE["config"] = cfg
         return _STATE["config"]
 
 

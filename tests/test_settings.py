@@ -170,6 +170,19 @@ def test_every_engine_the_default_settings_name_has_a_module():
         {"XOXD_EMBED_URL": "models-switch:8443"},
         {"XOXD_SUGGEST_MIN_HITS": "0"},
         {"XOXD_TWO_PHASE_HTML": "maybe"},
+        {"XOXD_EMBED_SPACES": "bge-m3-q8_0-search"},
+        {"XOXD_EMBED_SPACES": "=bge-m3-q8_0"},
+        {"XOXD_EMBED_SPACES": "bge-m3-q8_0-search="},
+        {"XOXD_EMBED_SPACES": "a b=bge-m3-q8_0"},
+        {"XOXD_EMBED_SPACES": "x=bge-m3-q8_0,x=other"},
+        # A chain: x reaches y, which is itself paired to z.
+        {"XOXD_EMBED_SPACES": "x=y,y=z"},
+        # The typeahead model may not be the main space under a pair either.
+        {
+            "XOXD_EMBED_MODEL": "bge-m3-q8_0-search",
+            "XOXD_EMBED_SPACES": "bge-m3-q8_0-search=multilingual-e5-small",
+            "XOXD_SUGGEST_EMBED_URL": "https://switch/v1/embeddings",
+        },
     ],
 )
 def test_bad_env_is_refused(env):
@@ -214,3 +227,25 @@ def test_save_link_script_only_copies_the_rendered_field():
     assert "button.hidden = false" in js and "dataset.copiedText" in js
     for absent in ("fetch(", "XMLHttpRequest", "document.cookie", "localStorage", "http://", "https://"):
         assert absent not in js
+
+
+def test_embed_spaces_pair_a_served_id_with_a_stored_tag():
+    """TIN-9155: the id the gateway serves and the tag stored with a vector."""
+    assert Config.from_env({}).embed_spaces == ()
+    assert Config.from_env({}).embed_space == "bge-m3-q8_0"
+    flipped = Config.from_env(
+        {
+            "XOXD_EMBED_MODEL": "bge-m3-q8_0-search",
+            "XOXD_EMBED_SPACES": " bge-m3-q8_0-search = bge-m3-q8_0 ,, bge-m3-q8_0=bge-m3-q8_0",
+        }
+    )
+    assert flipped.embed_model == "bge-m3-q8_0-search" and flipped.embed_space == "bge-m3-q8_0"
+    assert flipped.embed_spaces == (("bge-m3-q8_0", "bge-m3-q8_0"), ("bge-m3-q8_0-search", "bge-m3-q8_0"))
+    # The pair set before the flip leaves the old id as it is.
+    before = Config.from_env({"XOXD_EMBED_SPACES": "bge-m3-q8_0-search=bge-m3-q8_0"})
+    assert before.embed_model == before.embed_space == "bge-m3-q8_0"
+    # An id with no pair is its own space.
+    alone = Config.from_env({"XOXD_EMBED_MODEL": "bge-m3-q8_0-search"})
+    assert alone.embed_space == "bge-m3-q8_0-search"
+    # The typeahead client has no pairs.
+    assert flipped.suggest_embed_config().embed_spaces == ()
