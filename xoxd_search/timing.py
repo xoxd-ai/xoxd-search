@@ -7,7 +7,7 @@ sends it only in the ``Server-Timing`` header. Engines that failed, timed out
 or were suspended are in ``unresponsive_engines`` with no time. The line puts
 both in the pod log, so a slow search can be traced to an engine.
 
-The line carries engine names, seconds and SearXNG's error words. It never
+The line carries engine names, seconds and SearXNG's error type. It never
 carries the query, the visitor's address or a result.
 
 ``XOXD_ENGINE_TIMING_LOG``: ``true`` (the default) logs the line, ``false``
