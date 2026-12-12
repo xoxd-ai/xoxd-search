@@ -41,6 +41,14 @@ pytest_test(
 )
 
 pytest_test(
+    name = "timing_test",
+    size = "small",
+    src = "test_timing.py",
+    data = ["//third_party:searxng_searx"],
+    deps = ["//xoxd_search"],
+)
+
+pytest_test(
     name = "suggest_test",
     size = "small",
     src = "test_suggest.py",
@@ -281,6 +289,7 @@ test_suite(
         ":stage_test",
         ":suggest_test",
         ":theme_test",
+        ":timing_test",
         ":ux_test",
         ":valkey_test",
         ":vendor_test",

@@ -23,6 +23,7 @@ from searx.results import ResultContainer
 from searx.search.processors import PROCESSORS
 from searx.search.processors.abstract import RequestParams
 from xoxd_search import runtime as xoxd_runtime
+from xoxd_search import timing as xoxd_timing
 
 if t.TYPE_CHECKING:
     from .models import SearchQuery
@@ -276,6 +277,15 @@ class SearchWithPlugins(Search):
                 fn()
             except Exception:  # pylint: disable=broad-except
                 logger.exception("after_close work failed")
+        # One line per search that asked engines: each engine's time and each
+        # engine that did not answer, never the query (TIN-9053). A cache hit
+        # asks no engine and logs nothing.
+        xoxd_timing.log_search(
+            default_timer() - self._xoxd_created,
+            self.actual_timeout,
+            self.result_container.timings,
+            self.result_container.unresponsive_engines,
+        )
         return self.result_container
 
     def search(self) -> ResultContainer:
