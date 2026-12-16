@@ -424,6 +424,34 @@ def test_an_onion_search_neither_reads_nor_stores_a_row(monkeypatch):
     assert per_visitor(search) is True
 
 
+def test_a_gftb_search_neither_reads_nor_stores_a_row(monkeypatch):
+    # TIN-8889: gftb answers from an index in memory. A row saves no time and
+    # would serve club pages after the club changed them.
+    db = FakeDB()
+    rc = cache.ResultCache(db, None, Config())
+    p = params()
+    rc.store(p, [{"url": "https://old.test/", "engine": "bing"}], None)
+    plugin = _load_plugin(monkeypatch, rc)
+    ref = type("Ref", (), {})
+    gftb_ref, bing_ref = ref(), ref()
+    gftb_ref.name, bing_ref.name = "gftb", "bing"
+    reads = len(db.statements)
+    for refs in ([gftb_ref], [bing_ref, gftb_ref]):
+        search = _Search(fail=False)
+        search.search_query = type("Q", (_Query,), {"engineref_list": refs})()
+        assert plugin.pre_search(None, search) is True
+        assert search.result_container.taken == []
+        plugin.post_search(None, search)
+        assert len(db.statements) == reads
+    snap = rc.counters.snapshot()
+    assert snap[counters.SITE_SEARCH] == 2
+    assert snap[counters.MISS] == 0 and snap[counters.ONION_SEARCH] == 0
+    # A search without gftb still reads its row.
+    plain = _Search(fail=False)
+    assert plugin.pre_search(None, plain) is False
+    assert plain.result_container.taken == [{"url": "https://old.test/", "engine": "bing"}]
+
+
 def test_without_an_onion_engine_no_reference_is_read(monkeypatch):
     # blahaj#2965 review: the onion check runs on every search. With no onion
     # engine loaded it returns before it reads the search's engine references.

@@ -1151,6 +1151,15 @@ engines:
     search_type: text
     timeout: 10
 
+  # Great Falls Tool Bus site search (xoxd-search overlay, TIN-8889). It
+  # answers only from the pages of greatfallstoolbus.org/sitemap.xml. Off in
+  # the general search: ask it with engines=gftb or !gftb.
+  - name: gftb
+    engine: gftb
+    shortcut: gftb
+    disabled: true
+    timeout: 1.0
+
   - name: giphy
     engine: giphy
     shortcut: gif

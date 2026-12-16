@@ -82,12 +82,29 @@ def onion_search(search) -> bool:
     return any(getattr(ref, "name", None) in names for ref in getattr(search.search_query, "engineref_list", None) or ())
 
 
+# Site engines answer from an index in the memory of each process
+# (xoxd_search.gftb). A row saves no time and would serve a page for up to its
+# TTL after the site changed it. A search that sends one neither reads nor
+# stores a row (TIN-8889).
+SITE_ENGINES = frozenset({"gftb"})
+
+
+def site_search(search) -> bool:
+    """True when the search sends at least one engine of ``SITE_ENGINES``."""
+    return any(
+        getattr(ref, "name", None) in SITE_ENGINES
+        for ref in getattr(search.search_query, "engineref_list", None) or ()
+    )
+
+
 def skip_reason(search) -> str | None:
     """The counter a search that neither reads nor stores a row adds, or None
     when the cache serves it. An onion search counts as ``onion_search`` even
-    with a per-visitor plugin on."""
+    with a per-visitor plugin on, and a site search as ``site_search``."""
     if onion_search(search):
         return ctr.ONION_SEARCH
+    if site_search(search):
+        return ctr.SITE_SEARCH
     if not PER_VISITOR_PLUGINS.isdisjoint(getattr(search, "user_plugins", None) or ()):
         return ctr.PER_VISITOR
     return None
@@ -95,7 +112,7 @@ def skip_reason(search) -> str | None:
 
 def per_visitor(search) -> bool:
     """True when the visitor turned on a plugin that rewrites results per visitor,
-    or the search sends an onion engine."""
+    or the search sends an onion engine or a site engine."""
     return skip_reason(search) is not None
 
 

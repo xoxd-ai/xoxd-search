@@ -43,6 +43,9 @@ VECTOR_HIT = "vector_hit"  # the query vector came from Valkey
 PER_VISITOR = "per_visitor"
 # The search sent an onion engine: no lookup and no store either (TIN-9053).
 ONION_SEARCH = "onion_search"
+# The search sent a site engine whose index is in memory, such as gftb: no
+# lookup and no store (TIN-8889).
+SITE_SEARCH = "site_search"
 # A miss whose semantic lookup ran: its vector came in time, and no stored row
 # of the same space and filters was under semantic_threshold. Counted with MISS.
 SEMANTIC_MISS = "semantic_miss"
@@ -61,6 +64,7 @@ NAMES = (
     VECTOR_HIT,
     PER_VISITOR,
     ONION_SEARCH,
+    SITE_SEARCH,
     SEMANTIC_MISS,
 )
 

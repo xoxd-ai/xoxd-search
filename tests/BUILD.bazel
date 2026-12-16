@@ -299,6 +299,14 @@ pytest_test(
     deps = ["//xoxd_search"],
 )
 
+pytest_test(
+    name = "gftb_test",
+    size = "small",
+    src = "test_gftb.py",
+    data = ["//third_party:searxng_searx"],
+    deps = ["//xoxd_search"],
+)
+
 test_suite(
     name = "all",
     tests = [
@@ -310,6 +318,7 @@ test_suite(
         ":embed_client_test",
         ":engines_test",
         ":extensions_test",
+        ":gftb_test",
         ":image_test",
         ":latency_test",
         ":onion_test",

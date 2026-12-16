@@ -28,6 +28,7 @@
     "searx/botdetection/ip_limit.py",
     "searx/botdetection/link_token.py",
     "searx/botdetection/valkeydb.py",
+    "searx/engines/gftb.py",
     "searx/engines/podcastindex.py",
     "searx/engines/reddit.py",
     "searx/infopage/de/about.md",
