@@ -22,7 +22,7 @@ pytest_test(
     name = "embed_client_test",
     size = "small",
     src = "test_embed_client.py",
-    data = ["//third_party:searxng_searx"],
+    data = ["//third_party:searxng/searx/plugins/pg_cache.py"],
     deps = [
         ":fakes",
         "//xoxd_search",
@@ -33,7 +33,12 @@ pytest_test(
     name = "latency_test",
     size = "small",
     src = "test_latency.py",
-    data = ["//third_party:searxng_searx"],
+    data = [
+        "//third_party:searxng/searx/plugins/pg_cache.py",
+        "//third_party:searxng/searx/results.py",
+        "//third_party:searxng/searx/search/__init__.py",
+        "//third_party:searxng/searx/webapp.py",
+    ],
     deps = [
         ":fakes",
         "//xoxd_search",
@@ -54,7 +59,7 @@ pytest_test(
     name = "timing_test",
     size = "small",
     src = "test_timing.py",
-    data = ["//third_party:searxng_searx"],
+    data = ["//third_party:searxng/searx/search/__init__.py"],
     deps = ["//xoxd_search"],
 )
 
@@ -74,7 +79,13 @@ pytest_test(
     src = "test_valkey.py",
     data = [
         "//:AGENTS.md",
-        "//third_party:searxng_searx",
+        "//third_party:searxng/searx/autocomplete.py",
+        "//third_party:searxng/searx/botdetection/ip_limit.py",
+        "//third_party:searxng/searx/botdetection/link_token.py",
+        "//third_party:searxng/searx/botdetection/valkeydb.py",
+        "//third_party:searxng/searx/limiter.py",
+        "//third_party:searxng/searx/valkeydb.py",
+        "//third_party:searxng/searx/webapp.py",
     ],
     deps = [
         ":fakes",
@@ -86,14 +97,22 @@ pytest_test(
     name = "engines_test",
     size = "small",
     src = "test_engines.py",
-    data = ["//third_party:searxng_searx"],
+    data = [
+        "//third_party:searxng/searx/engines/podcastindex.py",
+        "//third_party:searxng/searx/engines/reddit.py",
+    ],
 )
 
 pytest_test(
     name = "onion_test",
     size = "small",
     src = "test_onion.py",
-    data = ["//third_party:searxng_searx"],
+    data = [
+        "//third_party:searxng/searx/data/ahmia_blacklist.txt",
+        "//third_party:searxng/searx/engines/ahmia.py",
+        "//third_party:searxng/searx/plugins/ahmia_filter.py",
+        "//third_party:searxng/searx/settings.yml",
+    ],
 )
 
 pytest_test(
@@ -137,7 +156,15 @@ pytest_test(
     name = "smoke_test",
     size = "small",
     src = "smoke_test.py",
-    data = ["//third_party:searxng_searx"],
+    data = [
+        "//third_party:searxng/searx/botdetection/ip_limit.py",
+        "//third_party:searxng/searx/botdetection/valkeydb.py",
+        "//third_party:searxng/searx/plugins/pg_cache.py",
+        "//third_party:searxng/searx/search/__init__.py",
+        "//third_party:searxng/searx/stream.py",
+        "//third_party:searxng/searx/valkeydb.py",
+        "//third_party:searxng/searx/webapp.py",
+    ],
     deps = [
         ":fakes",
         "//xoxd_search",
@@ -294,9 +321,19 @@ pytest_test(
         "//extensions:BUILD.bazel",
         "//extensions:files",
         "//image:BUILD.bazel",
-        "//third_party:searxng_searx",
+        "//third_party:searxng/searx/webapp.py",
     ],
     deps = ["//xoxd_search"],
+)
+
+pytest_test(
+    name = "lanes_test",
+    size = "small",
+    src = "test_lanes.py",
+    data = [
+        "BUILD.bazel",
+        "//:.github/lanes.json",
+    ],
 )
 
 test_suite(
@@ -311,6 +348,7 @@ test_suite(
         ":engines_test",
         ":extensions_test",
         ":image_test",
+        ":lanes_test",
         ":latency_test",
         ":onion_test",
         ":settings_test",
