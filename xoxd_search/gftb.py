@@ -13,7 +13,8 @@ pages that https://greatfallstoolbus.org/sitemap.xml lists.
   an explicit port, and a host with a trailing dot or a character outside
   ASCII letters, digits, dots and hyphens.
 - A refresh fetches the sitemap and each page it lists, at most
-  ``MAX_PAGES`` pages, ``MAX_PAGE_BYTES`` a page, ``MAX_REDIRECTS``
+  ``XOXD_GFTB_MAX_PAGES`` pages (default ``config.GFTB_MAX_PAGES``, never
+  over ``config.GFTB_MAX_PAGES_CEILING``), ``MAX_PAGE_BYTES`` a page, ``MAX_REDIRECTS``
   redirects a page, ``REQUEST_TIMEOUT`` seconds a request and
   ``CRAWL_DEADLINE`` seconds in all. A redirect off the host is refused.
 - One deadline covers each request: the DNS lookup, the connect, the TLS
@@ -33,7 +34,8 @@ pages that https://greatfallstoolbus.org/sitemap.xml lists.
   ``outgoing.proxies`` of settings.yml and the ``HTTP_PROXY`` variables, so
   it goes direct even when a deploy sends every engine through Tor.
 
-It imports nothing from ``searx``.
+It imports nothing from ``searx``. The page limit is read through
+``xoxd_search.config``.
 """
 
 from __future__ import annotations
@@ -52,6 +54,8 @@ import typing as t
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, urljoin, urlsplit
 
+from . import config as _config
+
 log = logging.getLogger("xoxd_search.gftb")
 log.setLevel(logging.INFO)
 
@@ -63,7 +67,6 @@ REFUSED_HOSTS = frozenset({"members." + HOST})
 
 USER_AGENT = "xoxd-search-gftb/1 (+https://search.xoxd.ai)"
 
-MAX_PAGES = 50
 MAX_SITEMAP_BYTES = 512 * 1024
 MAX_PAGE_BYTES = 1024 * 1024
 MAX_REDIRECTS = 3
@@ -558,9 +561,13 @@ def crawl(
     fetch: Fetch = https_get,
     clock: t.Callable[[], float] = time.monotonic,
     wall: t.Callable[[], float] = time.time,
+    max_pages: int = _config.GFTB_MAX_PAGES,
 ) -> Index:
-    """A new index from the sitemap. Raises :class:`FetchError` when the
-    sitemap cannot be read or no listed page has a copy, old or new."""
+    """A new index from the sitemap, at most ``max_pages`` distinct pages in
+    sitemap order. Raises :class:`FetchError` when the sitemap cannot be
+    read or no listed page has a copy, old or new."""
+    if not 1 <= max_pages <= _config.GFTB_MAX_PAGES_CEILING:
+        raise ValueError(f"max_pages must be 1 to {_config.GFTB_MAX_PAGES_CEILING}, got {max_pages}")
     deadline = clock() + CRAWL_DEADLINE
     resp = get(SITEMAP_URL, fetch, deadline, MAX_SITEMAP_BYTES, clock)
     listed = sitemap_urls(resp.body)
@@ -577,8 +584,8 @@ def crawl(
             continue
         if url in seen:
             continue
-        if len(seen) >= MAX_PAGES:
-            log.warning("gftb sitemap lists more than %d pages; the rest are not indexed", MAX_PAGES)
+        if len(seen) >= max_pages:
+            log.warning("gftb sitemap lists more than %d pages; the rest are not indexed", max_pages)
             break
         seen.add(url)
         try:
@@ -681,8 +688,11 @@ class SiteIndex:
         refresh_seconds: float = REFRESH_SECONDS,
         retry_seconds: float = RETRY_SECONDS,
         jitter: float = REFRESH_JITTER,
+        max_pages: int | None = None,
     ) -> None:
+        """``max_pages`` None: each refresh reads ``XOXD_GFTB_MAX_PAGES``."""
         self._fetch = fetch
+        self.max_pages = max_pages
         self.refresh_seconds = refresh_seconds
         self.retry_seconds = retry_seconds
         self.jitter = jitter
@@ -700,7 +710,13 @@ class SiteIndex:
         started = time.monotonic()
         previous = self._index
         try:
-            new = crawl(previous, self._fetch)
+            limit = self.max_pages if self.max_pages is not None else _config.gftb_max_pages()
+        except ValueError as exc:
+            # A bad XOXD_GFTB_MAX_PAGES. The message names the setting only.
+            log.warning("gftb refresh skipped: %s", exc)
+            return False
+        try:
+            new = crawl(previous, self._fetch, max_pages=limit)
         except (FetchError, Refused) as exc:
             log.warning(
                 "gftb refresh failed: %s; keeping %d pages",

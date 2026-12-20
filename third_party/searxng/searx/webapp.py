@@ -121,6 +121,8 @@ from xoxd_search import default_engine as xoxd_default_engine
 from xoxd_search import addons as xoxd_addons
 from xoxd_search import site_meta as xoxd_site_meta
 from xoxd_search import pilot as xoxd_pilot
+from xoxd_search import gftb as xoxd_gftb
+from xoxd_search import widget as xoxd_widget
 from searx import favicons
 
 from searx.valkeydb import initialize as valkey_initialize
@@ -1038,6 +1040,34 @@ def xoxd_firefox_addon(name):
         return Response('Not Found', status=404, mimetype='text/plain')
     body, mimetype, cache = found
     return Response(response=body, status=200, mimetype=mimetype, headers={'Cache-Control': cache})
+
+
+@app.route('/widget/<name>', methods=['GET'])
+def xoxd_widget_asset(name):
+    """The site search widget's script and stylesheet (xoxd_search/widget.py,
+    TIN-8889). Any other name is 404."""
+    found = xoxd_widget.asset(name)
+    if found is None:
+        return Response('Not Found', status=404, mimetype='text/plain')
+    body, mimetype, headers = found
+    return Response(response=body, status=200, mimetype=mimetype, headers=headers)
+
+
+@app.route('/widget/gftb/search', methods=['GET', 'OPTIONS'])
+def xoxd_widget_search():
+    """The widget's JSON: pages of the gftb index alone, with CORS for
+    XOXD_GFTB_WIDGET_ORIGIN only. No cookie, no log line, no stored row."""
+    allowed = xoxd_runtime.config().gftb_widget_origin
+    origin = sxng_request.headers.get('Origin', '')
+    if sxng_request.method == 'OPTIONS':
+        status, headers = xoxd_widget.preflight(
+            origin, sxng_request.headers.get('Access-Control-Request-Method', ''), allowed
+        )
+        return Response('', status=status, headers=headers)
+    status, body, headers = xoxd_widget.search_reply(
+        sxng_request.args.get('q', ''), origin, allowed, xoxd_gftb.INDEX.index
+    )
+    return Response(response=body, status=status, mimetype='application/json', headers=headers)
 
 
 @app.route('/autocompleter', methods=['GET'])

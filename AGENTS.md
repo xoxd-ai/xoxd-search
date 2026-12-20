@@ -106,6 +106,8 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_CHROME_EXTENSION_URL` | The extension's chromewebstore.google.com page, for "Add to Chrome". The same rules |
 | `XOXD_TRANSLATOR_URL` | The live translation rooms' public https address. Empty by default: no page links the translator and the feedback form offers search alone. See "Pilot banner and feedback form" |
 | `XOXD_FEEDBACK_ORIGIN` | Where the feedback form posts, default `https://forms.xoxd.ai`. A local test points it at a fake |
+| `XOXD_GFTB_MAX_PAGES` | Pages one site search crawl reads from the club's sitemap, default 200. 1 to 1000; any other value stops the crawl and logs why. See "Great Falls Tool Bus site search" |
+| `XOXD_GFTB_WIDGET_ORIGIN` | The one origin whose pages may read the site search widget's JSON, default `https://greatfallstoolbus.org`. Empty: none. A wildcard, a list, a path, a port, `http` and the members host are refused at start. See "Site search widget" |
 | `XOXD_FEEDBACK_INTENT` | The handler lane the form sends, default `services`. A value the bounds copy does not list is `services` |
 
 The image sets `GRANIAN_WORKERS=2`, `GRANIAN_BLOCKING_THREADS=16` and
@@ -559,7 +561,8 @@ that `https://greatfallstoolbus.org/sitemap.xml` lists. The code is
   sitemap entry or a redirect only gives a path after `gftb.canonical`
   accepts it. Userinfo, a port, a trailing dot, another scheme and any other
   host are refused.
-- Bounds: 50 pages, 1 MiB a page, 512 KiB for the sitemap, 3 redirects, 10
+- Bounds: `XOXD_GFTB_MAX_PAGES` pages, 200 unless set and never over 1000
+  (`config.GFTB_MAX_PAGES_CEILING`), in sitemap order, 1 MiB a page, 512 KiB for the sitemap, 3 redirects, 10
   seconds a request and 120 seconds a crawl. The request deadline covers the
   DNS lookup, the connect, the TLS handshake and the whole reply. A watchdog
   holds the socket itself and shuts it at the deadline, so a reply that drips
@@ -590,7 +593,41 @@ that `https://greatfallstoolbus.org/sitemap.xml` lists. The code is
 - `//tests:gftb_test` holds the host rule, the bounds, the last good copy and
   the ranking with a fake site. Its last tests run the real `https_get`
   against a plain HTTP server on 127.0.0.1: a dripping reply, a short or cut
-  body, a slow DNS lookup and a path outside ASCII.
+  body, a slow DNS lookup and a path outside ASCII. A fake site of 120
+  pages is indexed whole, and `XOXD_GFTB_MAX_PAGES` cuts it.
+- The crawler sends its requests one after another with no pause between
+  them, and it does not read `robots.txt`.
+
+### Site search widget
+
+Jess asked for tool search on the club's site, "perhraps even a dedicated
+local widget" (TIN-8889, `45f91eba`). The code is `xoxd_search/widget.py`,
+with the script and stylesheet in `xoxd_search/widget/`. A club page needs
+these two lines, the stylesheet in its head and the form where the box goes:
+
+```html
+<link rel="stylesheet" href="https://search.xoxd.ai/widget/gftb.css">
+<form class="xoxd-gftb" action="https://search.xoxd.ai/search" method="post" role="search" aria-label="Search the Great Falls Tool Bus site"><label for="xoxd-gftb-q">Search tools and pages</label><input id="xoxd-gftb-q" name="q" type="search" required maxlength="200" autocomplete="off"><input type="hidden" name="engines" value="gftb"><button type="submit">Search</button><script src="https://search.xoxd.ai/widget/gftb.js" defer></script></form>
+```
+
+- With scripts off the form posts `q` and `engines=gftb` to `/search`, the
+  stable gftb request, and the visitor lands on the search page.
+- With scripts on, `GET /widget/gftb.js` asks `GET /widget/gftb/search?q=`
+  on the origin of the form's `action` and lists the pages under the form.
+  The list is a polite live region with a status line, each result a link.
+  Escape clears it. When the request fails the form posts as above.
+- The JSON holds pages of the gftb index alone, at most 10, each URL passed
+  by the host rule again. It sets no cookie and `Cache-Control: no-store`.
+  The route logs nothing and stores no cache row. The script sends no
+  cookie and no referrer, keeps nothing in storage and asks no other host.
+  The stylesheet loads no file and styles only its own classes.
+- CORS: the reply echoes `Access-Control-Allow-Origin` only when the
+  request's `Origin` equals `XOXD_GFTB_WIDGET_ORIGIN` byte for byte, with
+  `Vary: Origin`. No reply allows credentials. A preflight passes only a GET
+  from that origin. The script and stylesheet carry
+  `Cross-Origin-Resource-Policy: cross-origin` and cache for an hour.
+- `//tests:widget_test` holds the endpoint, the CORS rule, the plain form and
+  these two lines.
 
 ### Instant answers and the cache
 
