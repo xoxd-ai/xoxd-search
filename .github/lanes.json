@@ -34,7 +34,10 @@
       "capability": "rbe-linux-x86_64",
       "result": {
         "mode": "status-only"
-      }
+      },
+      "bazel_options": [
+        "--@rules_python//python/config_settings:bootstrap_impl=script"
+      ]
     },
     "smoke": {
       "command": "test",
@@ -44,7 +47,10 @@
       "capability": "rbe-linux-x86_64",
       "result": {
         "mode": "status-only"
-      }
+      },
+      "bazel_options": [
+        "--@rules_python//python/config_settings:bootstrap_impl=script"
+      ]
     },
     "image": {
       "command": "build",
@@ -54,7 +60,10 @@
       "capability": "rbe-linux-x86_64",
       "result": {
         "mode": "status-only"
-      }
+      },
+      "bazel_options": [
+        "--@rules_python//python/config_settings:bootstrap_impl=script"
+      ]
     }
   }
 }

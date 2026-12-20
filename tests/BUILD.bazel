@@ -343,6 +343,7 @@ pytest_test(
     src = "test_lanes.py",
     data = [
         "BUILD.bazel",
+        "//:.bazelrc",
         "//:.github/lanes.json",
     ],
 )

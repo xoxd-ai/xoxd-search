@@ -47,3 +47,12 @@ def test_the_rows_name_every_test_in_the_suite():
 def test_no_test_is_in_two_rows():
     targets = _row_targets()
     assert sorted(t for t in set(targets) if targets.count(t) > 1) == []
+
+
+BOOTSTRAP = "--@rules_python//python/config_settings:bootstrap_impl=script"
+
+
+def test_every_row_starts_the_hermetic_python():
+    # GF's executor has no python3 on PATH. A row without this flag exits 127.
+    assert [n for n, row in LANES["actions"].items() if BOOTSTRAP not in row.get("bazel_options", [])] == []
+    assert "common " + BOOTSTRAP in (ROOT / ".bazelrc").read_text().splitlines()
