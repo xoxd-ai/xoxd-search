@@ -307,6 +307,17 @@ pytest_test(
     deps = ["//xoxd_search"],
 )
 
+pytest_test(
+    name = "widget_test",
+    size = "small",
+    src = "test_widget.py",
+    data = [
+        "//:AGENTS.md",
+        "//third_party:searxng_searx",
+    ],
+    deps = ["//xoxd_search"],
+)
+
 test_suite(
     name = "all",
     tests = [
@@ -334,5 +345,6 @@ test_suite(
         ":valkey_test",
         ":vendor_test",
         ":version_test",
+        ":widget_test",
     ],
 )

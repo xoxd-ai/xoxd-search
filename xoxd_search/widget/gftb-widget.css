@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Great Falls Tool Bus site search widget (xoxd-search, TIN-8889).
+ * Every rule sits under .xoxd-gftb or .xoxd-gftb-results, so the page's own
+ * rules stay as they are. It inherits the page's font and colours and loads
+ * no file. */
+
+.xoxd-gftb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0 0 0.75em;
+  font: inherit;
+  color: inherit;
+}
+
+.xoxd-gftb label {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+.xoxd-gftb input[type="search"] {
+  flex: 1 1 14em;
+  min-width: 0;
+  padding: 0.45em 0.6em;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.3em;
+}
+
+.xoxd-gftb button {
+  padding: 0.45em 0.9em;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.3em;
+}
+
+.xoxd-gftb input[type="search"]:focus-visible,
+.xoxd-gftb button:focus-visible,
+.xoxd-gftb-results a:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.xoxd-gftb-results {
+  margin: 0 0 1em;
+  font: inherit;
+  color: inherit;
+}
+
+.xoxd-gftb-status {
+  margin: 0 0 0.5em;
+}
+
+.xoxd-gftb-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xoxd-gftb-item {
+  margin: 0 0 0.75em;
+}
+
+.xoxd-gftb-link {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+}
+
+.xoxd-gftb-snippet {
+  margin: 0.2em 0 0;
+  overflow-wrap: anywhere;
+}

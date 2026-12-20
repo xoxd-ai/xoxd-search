@@ -264,14 +264,70 @@ def test_redirects_are_bounded():
     assert s.paths.count("/join/") == gftb.MAX_REDIRECTS + 1
 
 
-def test_the_page_count_is_bounded():
-    locs = [f"{O}/p{i}/" for i in range(gftb.MAX_PAGES + 30)]
+def big_site(n):
+    """A fake site of ``n`` distinct pages, each with its own word."""
+    locs = [f"{O}/tools/t{i}/" for i in range(n)]
     routes = {"/sitemap.xml": sitemap(*locs)}
-    routes.update({f"/p{i}/": PAGES["/"] for i in range(gftb.MAX_PAGES + 30)})
-    s = FakeSite(routes)
+    routes.update(
+        {
+            f"/tools/t{i}/": page(f"Tool {i} | Great Falls Tool Bus", "A tool.", f"<p>Borrow tool{i}word here.</p>")
+            for i in range(n)
+        }
+    )
+    return FakeSite(routes)
+
+
+def test_a_site_of_more_than_fifty_pages_is_indexed_whole():
+    # The old bound stopped every crawl at 50 pages.
+    s = big_site(120)
     idx = gftb.crawl(fetch=s)
-    assert len(idx.pages) == gftb.MAX_PAGES
-    assert len(s.paths) == 1 + gftb.MAX_PAGES
+    assert len(idx.pages) == 120 and idx.fresh == 120
+    assert len(s.paths) == 1 + 120
+    assert [r["url"] for r in gftb.search(idx, "tool119word")] == [O + "/tools/t119/"]
+    assert [r["url"] for r in gftb.search(idx, "tool60word")] == [O + "/tools/t60/"]
+
+
+def test_the_page_count_is_bounded_by_the_setting(monkeypatch, caplog):
+    monkeypatch.setenv("XOXD_GFTB_MAX_PAGES", "75")
+    s = big_site(120)
+    si = gftb.SiteIndex(fetch=s)
+    with caplog.at_level(logging.WARNING, logger="xoxd_search.gftb"):
+        assert si.refresh() is True
+    assert len(si.index.pages) == 75
+    # The sitemap, then the first 75 pages in sitemap order. No other request.
+    assert s.paths == ["/sitemap.xml"] + [f"/tools/t{i}/" for i in range(75)]
+    assert "more than 75 pages" in caplog.text
+    assert si.search("tool80word") == []
+
+
+def test_the_default_bound_and_its_ceiling(monkeypatch):
+    from xoxd_search import config
+
+    monkeypatch.delenv("XOXD_GFTB_MAX_PAGES", raising=False)
+    assert config.gftb_max_pages() == config.GFTB_MAX_PAGES == 200
+    assert config.Config.from_env({}).gftb_max_pages == 200
+    assert config.gftb_max_pages({"XOXD_GFTB_MAX_PAGES": "1000"}) == config.GFTB_MAX_PAGES_CEILING == 1000
+    s = big_site(config.GFTB_MAX_PAGES + 5)
+    assert len(gftb.crawl(fetch=s).pages) == config.GFTB_MAX_PAGES
+    assert len(s.paths) == 1 + config.GFTB_MAX_PAGES
+
+
+@pytest.mark.parametrize("raw", ["0", "-1", "1001", "100000", "ten", "1.5", "nan"])
+def test_a_page_bound_off_its_range_is_refused(monkeypatch, raw):
+    from xoxd_search import config
+
+    with pytest.raises(ValueError, match="XOXD_GFTB_MAX_PAGES"):
+        config.gftb_max_pages({"XOXD_GFTB_MAX_PAGES": raw})
+    with pytest.raises(ValueError, match="XOXD_GFTB_MAX_PAGES"):
+        config.Config.from_env({"XOXD_GFTB_MAX_PAGES": raw})
+    with pytest.raises(ValueError):
+        gftb.crawl(fetch=big_site(3), max_pages=config.GFTB_MAX_PAGES_CEILING + 1)
+    # A refresh under a bad setting sends nothing and keeps the last index.
+    monkeypatch.setenv("XOXD_GFTB_MAX_PAGES", raw)
+    s = big_site(3)
+    si = gftb.SiteIndex(fetch=s)
+    assert si.refresh() is False
+    assert s.paths == [] and si.index is None
 
 
 def test_a_page_over_the_size_bound_is_not_indexed():

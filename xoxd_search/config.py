@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import os
+import re
 import typing as t
 
 EMBED_MODEL = "bge-m3-q8_0"
@@ -23,6 +24,19 @@ SUGGEST_EMBED_DIMENSIONS = 384
 # E5 models embed text with a task prefix. Query to query matching uses
 # "query: " on both sides.
 SUGGEST_EMBED_PREFIX = "query: "
+
+# The Great Falls Tool Bus site search (xoxd_search/gftb.py). A crawl reads at
+# most GFTB_MAX_PAGES pages of the sitemap (XOXD_GFTB_MAX_PAGES). The setting
+# may not pass GFTB_MAX_PAGES_CEILING: each page is one request to the club's
+# host, every worker of every pod crawls on its own, and one crawl has
+# gftb.CRAWL_DEADLINE seconds in all.
+GFTB_MAX_PAGES = 200
+GFTB_MAX_PAGES_CEILING = 1000
+# The one origin whose pages may read the site search widget's JSON
+# (xoxd_search/widget.py, XOXD_GFTB_WIDGET_ORIGIN): the club's public site.
+GFTB_WIDGET_ORIGIN = "https://greatfallstoolbus.org"
+# Private member pages. Never an allowed origin.
+GFTB_REFUSED_HOSTS = frozenset({"members.greatfallstoolbus.org"})
 
 
 def _float(env: t.Mapping[str, str], key: str, default: float) -> float:
@@ -52,6 +66,40 @@ def _bool(env: t.Mapping[str, str], key: str, default: bool) -> bool:
     if raw in ("0", "false", "no", "off"):
         return False
     raise ValueError(f"{key} must be a boolean, got {raw!r}")
+
+
+def gftb_max_pages(env: t.Mapping[str, str] | None = None) -> int:
+    """``XOXD_GFTB_MAX_PAGES``: pages one crawl reads, 1 to
+    ``GFTB_MAX_PAGES_CEILING``. Unset: ``GFTB_MAX_PAGES``."""
+    env = os.environ if env is None else env
+    raw = env.get("XOXD_GFTB_MAX_PAGES", "").strip()
+    if not raw:
+        return GFTB_MAX_PAGES
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"XOXD_GFTB_MAX_PAGES must be a whole number, got {raw!r}") from exc
+    if not 1 <= value <= GFTB_MAX_PAGES_CEILING:
+        raise ValueError(f"XOXD_GFTB_MAX_PAGES must be 1 to {GFTB_MAX_PAGES_CEILING}, got {value}")
+    return value
+
+
+_ORIGIN_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
+
+
+def parse_widget_origin(raw: str) -> str:
+    """``XOXD_GFTB_WIDGET_ORIGIN``: one ``https://host`` origin, lower case,
+    with no path, port, userinfo, wildcard or list. Empty: no origin may read
+    the widget's JSON. The members host is refused."""
+    raw = raw.strip()
+    if not raw:
+        return ""
+    scheme, sep, host = raw.partition("://")
+    if sep != "://" or scheme != "https" or not _ORIGIN_HOST.fullmatch(host):
+        raise ValueError(f"XOXD_GFTB_WIDGET_ORIGIN must be one https origin such as {GFTB_WIDGET_ORIGIN}, got {raw!r}")
+    if host in GFTB_REFUSED_HOSTS:
+        raise ValueError("XOXD_GFTB_WIDGET_ORIGIN must not name the private members host")
+    return raw
 
 
 def parse_embed_spaces(raw: str) -> tuple[tuple[str, str], ...]:
@@ -205,6 +253,11 @@ class Config:
     # into a closed result container and be lost (see searx/stream.py).
     two_phase_html: bool = False
 
+    # The site search: pages one crawl reads, and the origin whose pages may
+    # read the widget's JSON ("" for none). See "Site search widget".
+    gftb_max_pages: int = GFTB_MAX_PAGES
+    gftb_widget_origin: str = GFTB_WIDGET_ORIGIN
+
     @property
     def embed_space(self) -> str:
         """The tag stored with each vector of ``embed_model`` and matched by
@@ -299,11 +352,17 @@ class Config:
             valkey_connect_timeout=_float(env, "XOXD_VALKEY_CONNECT_TIMEOUT", cls.valkey_connect_timeout),
             valkey_timeout=_float(env, "XOXD_VALKEY_TIMEOUT", cls.valkey_timeout),
             valkey_retry_pause=_float(env, "XOXD_VALKEY_RETRY_PAUSE", cls.valkey_retry_pause),
+            gftb_max_pages=gftb_max_pages(env),
+            gftb_widget_origin=parse_widget_origin(env.get("XOXD_GFTB_WIDGET_ORIGIN", cls.gftb_widget_origin)),
         )
         cfg.validate()
         return cfg
 
     def validate(self) -> None:
+        if not 1 <= self.gftb_max_pages <= GFTB_MAX_PAGES_CEILING:
+            raise ValueError(f"XOXD_GFTB_MAX_PAGES must be 1 to {GFTB_MAX_PAGES_CEILING}")
+        if parse_widget_origin(self.gftb_widget_origin) != self.gftb_widget_origin:
+            raise ValueError("XOXD_GFTB_WIDGET_ORIGIN must be one https origin")
         if self.embed_dimensions != EMBED_DIMENSIONS:
             raise ValueError(
                 f"the cache column is halfvec({EMBED_DIMENSIONS}); XOXD_EMBED_DIMENSIONS={self.embed_dimensions}"

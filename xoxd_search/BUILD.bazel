@@ -4,7 +4,10 @@ load("@rules_python//python:py_library.bzl", "py_library")
 py_library(
     name = "xoxd_search",
     srcs = glob(["*.py"]),
-    data = glob(["migrations/*.sql"]) + ["waitlist-bounds.json"],
+    data = glob([
+        "migrations/*.sql",
+        "widget/*",
+    ]) + ["waitlist-bounds.json"],
     visibility = ["//visibility:public"],
 )
 
@@ -13,6 +16,7 @@ filegroup(
     srcs = glob([
         "*.py",
         "migrations/*.sql",
+        "widget/*",
     ]) + ["waitlist-bounds.json"],
     visibility = ["//visibility:public"],
 )
