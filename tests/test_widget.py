@@ -163,7 +163,8 @@ def test_the_reply_holds_club_pages_only(index):
     assert doc["query"] == "drill press" and doc["ready"] is True
     assert [r["url"] for r in doc["results"]] == [O + "/tools/drill-press/"]
     assert doc["results"][0]["title"] == "Drill press | Great Falls Tool Bus"
-    assert set(doc["results"][0]) == {"url", "title", "content"}
+    # The key set is pinned below under "the body gftb-site reads".
+    assert {"url", "title", "content"} <= set(doc["results"][0])
     assert all(gftb.refusal(r["url"]) is None for r in doc["results"])
     assert headers["Cache-Control"] == "no-store"
     assert not any(k.lower() == "set-cookie" for k in headers)
@@ -194,7 +195,7 @@ def test_an_empty_query_is_400_and_still_readable_by_the_club(index, q):
 
 def test_before_the_first_crawl_the_reply_says_not_ready():
     doc = json.loads(widget.search_reply("drill press", CLUB, CLUB, None)[1])
-    assert doc == {"query": "drill press", "ready": False, "results": []}
+    assert (doc["query"], doc["ready"], doc["results"]) == ("drill press", False, [])
 
 
 def _route(name, namespace):
@@ -407,3 +408,146 @@ def test_the_stylesheet_loads_nothing_and_keeps_to_its_own_classes():
     assert selectors
     assert all(s.startswith((".xoxd-gftb ", ".xoxd-gftb-", ".xoxd-gftb\n")) or s == ".xoxd-gftb" for s in selectors), selectors
     assert ":focus-visible" in body and "outline" in body
+
+
+# --- the body gftb-site reads -------------------------------------------------
+#
+# The club site (gftb-site) reads GET /widget/gftb/search from the browser and
+# loads no script from this host. Its seat was told on December 21, 2026 that
+# this body changes by adding keys only, announced before merge, and that a
+# key which must change meaning gets a new path (TIN-8889).
+#
+# Two checks hold that promise:
+#
+# - REQUIRED_* lists what gftb-site reads. The reply must hold those keys, with
+#   those types. Removing or renaming one fails with ADDITIVE_ONLY. A new key
+#   passes.
+# - SNAPSHOT_* is the whole body as it is today. A developer updates it on
+#   purpose. A key missing from the reply fails with ADDITIVE_ONLY. A key the
+#   snapshot lacks only warns, so adding a key still passes, and the warning
+#   asks for the snapshot update and the announcement.
+
+ADDITIVE_ONLY = "additive only: gftb-site reads this body; announce before merge (TIN-8889)"
+REQUIRED_TOP = {"query": str, "ready": bool, "results": list}
+REQUIRED_ITEM = {"url": str, "title": str, "content": str}
+SNAPSHOT_TOP = frozenset({"query", "ready", "results"})
+SNAPSHOT_ITEM = frozenset({"url", "title", "content"})
+NO_QUERY = {"error": "no query"}
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    """Any socket connect in these tests is a failure: the index is a fake."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the contract tests must not touch the network")
+
+    import socket
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+
+
+@pytest.fixture(scope="module")
+def big_index():
+    return fake_index(40)
+
+
+def _ask(idx, args, origin=CLUB):
+    ns = {
+        "Response": _response,
+        "sxng_request": _Request(args=args, headers={"Origin": origin}),
+        "xoxd_runtime": _Runtime(config.Config.from_env({})),
+        "xoxd_widget": widget,
+        "xoxd_gftb": _Gftb(idx),
+    }
+    return _route("xoxd_widget_search", ns)()
+
+
+def _check_required(doc):
+    missing = [k for k in REQUIRED_TOP if k not in doc]
+    assert not missing, f"{ADDITIVE_ONLY}: top-level keys gone {missing}"
+    wrong = [k for k, kind in REQUIRED_TOP.items() if type(doc[k]) is not kind]
+    assert not wrong, f"{ADDITIVE_ONLY}: top-level keys changed type {wrong}"
+    for item in doc["results"]:
+        missing = [k for k in REQUIRED_ITEM if k not in item]
+        assert not missing, f"{ADDITIVE_ONLY}: result keys gone {missing}"
+        wrong = [k for k, kind in REQUIRED_ITEM.items() if type(item[k]) is not kind]
+        assert not wrong, f"{ADDITIVE_ONLY}: result keys changed type {wrong}"
+
+
+def _check_snapshot(doc):
+    import warnings
+
+    gone = sorted(SNAPSHOT_TOP - set(doc))
+    assert not gone, f"{ADDITIVE_ONLY}: top-level keys gone {gone}"
+    extra = sorted(set(doc) - SNAPSHOT_TOP)
+    if extra:
+        warnings.warn(f"new top-level keys {extra}: update SNAPSHOT_TOP and tell gftb-site before merge (TIN-8889)")
+    for item in doc["results"]:
+        gone = sorted(SNAPSHOT_ITEM - set(item))
+        assert not gone, f"{ADDITIVE_ONLY}: result keys gone {gone}"
+        extra = sorted(set(item) - SNAPSHOT_ITEM)
+        if extra:
+            warnings.warn(f"new result keys {extra}: update SNAPSHOT_ITEM and tell gftb-site before merge (TIN-8889)")
+
+
+def test_gftb_site_the_snapshot_holds_every_required_key():
+    assert set(REQUIRED_TOP) <= SNAPSHOT_TOP, ADDITIVE_ONLY
+    assert set(REQUIRED_ITEM) <= SNAPSHOT_ITEM, ADDITIVE_ONLY
+
+
+def test_gftb_site_a_200_reply_keeps_the_keys_it_reads(no_network, big_index):
+    got = _ask(big_index, {"q": "clamp"})
+    assert got["status"] == 200 and got["mimetype"] == "application/json"
+    doc = json.loads(got["body"])
+    assert doc["results"], "the fake index must answer, or the item keys go unchecked"
+    _check_required(doc)
+    _check_snapshot(doc)
+    assert len(doc["results"]) <= gftb.MAX_RESULTS, ADDITIVE_ONLY
+
+
+def test_gftb_site_the_reply_before_the_first_crawl_keeps_its_keys(no_network):
+    doc = json.loads(_ask(None, {"q": "clamp"})["body"])
+    _check_required(doc)
+    _check_snapshot(doc)
+    assert doc["ready"] is False and doc["results"] == []
+
+
+@pytest.mark.parametrize("args", [{}, {"q": ""}, {"q": "   "}])
+def test_gftb_site_a_missing_or_empty_query_is_400_no_query(no_network, index, args):
+    got = _ask(index, args)
+    assert got["status"] == 400, ADDITIVE_ONLY
+    assert json.loads(got["body"]) == NO_QUERY, ADDITIVE_ONLY
+
+
+@pytest.mark.parametrize("args", [{"q": "drill press"}, {}])
+def test_gftb_site_every_reply_is_no_store_and_allows_the_club_alone(no_network, index, args):
+    got = _ask(index, args)
+    headers = got["headers"]
+    assert headers["Cache-Control"] == "no-store", ADDITIVE_ONLY
+    assert headers["Access-Control-Allow-Origin"] == "https://greatfallstoolbus.org", ADDITIVE_ONLY
+    assert "*" not in headers.values(), ADDITIVE_ONLY
+    other = _ask(index, args, origin="https://example.org")["headers"]
+    assert "Access-Control-Allow-Origin" not in other, ADDITIVE_ONLY
+    assert "*" not in other.values(), ADDITIVE_ONLY
+
+
+def test_gftb_site_a_removed_or_renamed_key_fails_and_a_new_key_passes():
+    """The checks above, run on edited bodies, so the promise is tested too."""
+    good = {"query": "q", "ready": True, "results": [{"url": O + "/", "title": "t", "content": "c"}]}
+    for bad in (
+        {"ready": True, "results": []},
+        {"q": "q", "ready": True, "results": []},
+        {"query": "q", "ready": True, "results": [{"url": O + "/", "name": "t", "content": "c"}]},
+    ):
+        for check in (_check_required, _check_snapshot):
+            with pytest.raises(AssertionError, match=re.escape(ADDITIVE_ONLY)):
+                check(bad)
+    with pytest.raises(AssertionError, match=re.escape(ADDITIVE_ONLY)):
+        _check_required({"query": "q", "ready": "yes", "results": []})
+    grown = dict(good, total=1, results=[dict(good["results"][0], score=1.0)])
+    _check_required(grown)
+    with pytest.warns(UserWarning, match="update SNAPSHOT_"):
+        _check_snapshot(grown)
