@@ -4,6 +4,12 @@ startup --max_idle_secs=120
 # The lockfile is checked in; a resolution change is a reviewed diff.
 common --lockfile_mode=update
 
+# rules_python's default bootstrap runs python3 from PATH, which GF's linux
+# executor does not have. The script bootstrap starts the hermetic toolchain's
+# own interpreter. Every row in .github/lanes.json passes the same flag, so a
+# run here and a GF run build the same actions.
+common --@rules_python//python/config_settings:bootstrap_impl=script
+
 test --test_output=errors
 test --build_tests_only
 
