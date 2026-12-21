@@ -11,10 +11,11 @@ _default:
 check:
     cd {{ root }} && bazelisk test $(jq -r '.actions[] | select(.command == "test") | .targets[]' .github/lanes.json)
 
-# The release artifact: run every test row, build //image:image and print its
-# digest, the sha256 that blahaj tofu/stacks/searxng pins. The build pulls the
-# base image by digest, so run it where GF's image row runs. Pushing stays
-# `bazelisk run //image:push`, which needs a registry write credential.
+# The digest is the sha256 that blahaj tofu/stacks/searxng pins. The build
+# pulls the base image by digest, so run it where GF's image row runs. This
+# recipe pushes and publishes nothing. Pushing stays `bazelisk run
+# //image:push`, which needs a registry write credential.
+[doc("Run every test row, build //image:image and print its digest. Pushes nothing.")]
 release:
     #!/usr/bin/env bash
     set -euo pipefail
