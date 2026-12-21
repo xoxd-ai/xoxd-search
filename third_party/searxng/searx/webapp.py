@@ -1053,6 +1053,9 @@ def xoxd_widget_asset(name):
     return Response(response=body, status=200, mimetype=mimetype, headers=headers)
 
 
+# Reader: the club site (gftb-site) reads this JSON from the browser. Change
+# the body by adding keys only, and announce it before merge. A key that must
+# change meaning gets a new path. tests/test_widget.py pins it (TIN-8889).
 @app.route('/widget/gftb/search', methods=['GET', 'OPTIONS'])
 def xoxd_widget_search():
     """The widget's JSON: pages of the gftb index alone, with CORS for
