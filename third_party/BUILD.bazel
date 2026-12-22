@@ -1,9 +1,5 @@
 # Vendored upstream trees, pinned in *.vendor.json and checked file by file
 # against *.upstream.sha256 (//tests:vendor_test).
-#
-# A test that reads a few searx files names each one below, so an edit
-# elsewhere in the searx tree leaves its result cached (TIN-8469). Only a test
-# that walks a directory, such as the templates, takes searxng_searx.
 
 package(default_visibility = ["//visibility:public"])
 
@@ -12,23 +8,7 @@ exports_files(glob([
     "*.upstream.sha256",
     "xoxd_theme/theme/*.css",
     "searxng/container/entrypoint.sh",
-    "searxng/searx/autocomplete.py",
-    "searxng/searx/botdetection/ip_limit.py",
-    "searxng/searx/botdetection/link_token.py",
-    "searxng/searx/botdetection/valkeydb.py",
-    "searxng/searx/data/ahmia_blacklist.txt",
-    "searxng/searx/engines/ahmia.py",
-    "searxng/searx/engines/gftb.py",
-    "searxng/searx/engines/podcastindex.py",
-    "searxng/searx/engines/reddit.py",
-    "searxng/searx/limiter.py",
-    "searxng/searx/plugins/ahmia_filter.py",
-    "searxng/searx/plugins/pg_cache.py",
-    "searxng/searx/results.py",
-    "searxng/searx/search/__init__.py",
     "searxng/searx/settings.yml",
-    "searxng/searx/stream.py",
-    "searxng/searx/valkeydb.py",
     "searxng/searx/version.py",
     "searxng/searx/webapp.py",
     "searxng/searx/templates/simple/*.html",
