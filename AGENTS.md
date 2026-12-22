@@ -64,14 +64,7 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 ```bash
 bazel test --config=offline //tests:all   # resolves from the repository cache only
 bazel build //image:image                 # pulls the base by digest; run it on the GF cell
-just check                                # every test row of .github/lanes.json
-just release                              # the test rows, //image:image, then its digest
 ```
-
-GF's linux executor has no `python3` on PATH. `.bazelrc` and every row set
-`--@rules_python//python/config_settings:bootstrap_impl=script`, so a py_test
-or py_binary starts the hermetic interpreter. `//tests:lanes_test` fails a row
-without it.
 
 ## Runtime contract
 
