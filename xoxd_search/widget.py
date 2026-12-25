@@ -27,6 +27,7 @@ It imports nothing from ``searx``. The routes in ``searx/webapp.py`` call it.
 
 from __future__ import annotations
 
+import html
 import json
 import typing as t
 from pathlib import Path
@@ -42,16 +43,42 @@ STYLE_PATH = "/widget/" + STYLE_NAME
 SEARCH_PATH = "/widget/gftb/search"
 FILES_DIR = Path(__file__).with_name("widget")
 
+# The dedicated element, <xoxd-gftb-search>: one script that draws its own
+# box in a shadow root, and a demo page with the embed lines. The two files
+# above stay as they are for the pages that already embed them.
+ELEMENT_TAG = "xoxd-gftb-search"
+ELEMENT_SCRIPT_NAME = "gftb-search.js"
+ELEMENT_SCRIPT_PATH = "/widget/" + ELEMENT_SCRIPT_NAME
+DEMO_STYLE_NAME = "gftb-demo.css"
+DEMO_PATH = "/widget/gftb/demo"
+DEMO_FILE = "gftb-demo.html"
+
 # The files a page loads. A page may cache them for an hour. Any origin may
 # load them: Cross-Origin-Resource-Policy lets a page that sets
 # Cross-Origin-Embedder-Policy include them too.
 ASSETS = {
     SCRIPT_NAME: ("gftb-widget.js", "text/javascript"),
     STYLE_NAME: ("gftb-widget.css", "text/css"),
+    ELEMENT_SCRIPT_NAME: ("gftb-search.js", "text/javascript"),
+    DEMO_STYLE_NAME: ("gftb-demo.css", "text/css"),
 }
 ASSET_HEADERS = {
     "Cache-Control": "public, max-age=3600",
     "Cross-Origin-Resource-Policy": "cross-origin",
+}
+
+# The demo page: its own script and stylesheet only, no inline script or
+# style, no frame, no other host. It may be cached for five minutes.
+PAGE_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+PAGE_HEADERS = {
+    "Cache-Control": "public, max-age=300",
+    "Content-Security-Policy": PAGE_CSP,
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
 }
 
 # Characters of the query the reply reads. The form says the same.
@@ -75,9 +102,34 @@ def embed_lines(site: str = SITE) -> tuple[str, str]:
     return style, form
 
 
+def element_lines(site: str = SITE, limit: int = 5) -> tuple[str, str]:
+    """The two lines a page needs for the element: the element around the
+    plain form, where the box goes, and the script. With scripts off the form
+    posts ``q`` and ``engines=gftb`` to ``/search``, as the form of
+    :func:`embed_lines` does."""
+    element = (
+        f'<{ELEMENT_TAG} limit="{limit}"><form action="{site}/search" method="post" role="search"'
+        ' aria-label="Search the Great Falls Tool Bus site">'
+        '<label for="xoxd-gftb-q">Search the Tool Bus site</label>'
+        f'<input id="xoxd-gftb-q" name="q" type="search" required maxlength="{MAX_QUERY_CHARS}" autocomplete="off">'
+        f'<input type="hidden" name="engines" value="{ENGINE}">'
+        f'<button type="submit">Search</button></form></{ELEMENT_TAG}>'
+    )
+    script = f'<script src="{site}{ELEMENT_SCRIPT_PATH}" defer></script>'
+    return element, script
+
+
+def demo_page(site: str = SITE) -> tuple[bytes, str, dict[str, str]]:
+    """The body, content type and headers of ``DEMO_PATH``. The page runs the
+    element against this host and shows the embed lines for ``site``."""
+    text = (FILES_DIR / DEMO_FILE).read_text(encoding="utf-8")
+    text = text.replace("{{EMBED}}", html.escape("\n".join(element_lines(site)), quote=False))
+    return text.encode("utf-8"), "text/html", dict(PAGE_HEADERS)
+
+
 def asset(name: str) -> tuple[bytes, str, dict[str, str]] | None:
     """The body, content type and headers of ``/widget/<name>``, or None for
-    a 404. Only the two names in ``ASSETS`` exist."""
+    a 404. Only the names in ``ASSETS`` exist."""
     entry = ASSETS.get(name)
     if entry is None:
         return None
