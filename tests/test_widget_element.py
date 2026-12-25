@@ -222,7 +222,7 @@ def test_the_script_cancels_debounces_and_limits():
 def test_every_state_has_words():
     for state in ("short", "loading", "slow", "notready", "error", "timeout"):
         assert re.search(rf"\b{state}: \"[^\"]{{6,}}\"", SCRIPT), state
-    assert '"pages found."' in SCRIPT and '"1 page found."' in SCRIPT
+    assert '" pages found."' in SCRIPT and '"1 page found."' in SCRIPT
     assert '"No page matches “"' in SCRIPT
 
 
