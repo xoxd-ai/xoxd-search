@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site search element for the Great Falls Tool Bus</title>
+<link rel="stylesheet" href="/widget/gftb-demo.css">
+</head>
+<body>
+<main>
+<h1>Site search element for the Great Falls Tool Bus</h1>
+<p>This box searches the public pages of greatfallstoolbus.org that its sitemap lists. It does not search the members site, so it lists no tool to borrow.</p>
+<p>Type two letters or more. The list shows at most five pages. Escape clears it. The arrow keys move between results.</p>
+<div class="demo">
+<xoxd-gftb-search limit="5"><form action="/search" method="post" role="search" aria-label="Search the Great Falls Tool Bus site"><label for="xoxd-gftb-q">Search the Tool Bus site</label><input id="xoxd-gftb-q" name="q" type="search" required maxlength="200" autocomplete="off"><input type="hidden" name="engines" value="gftb"><button type="submit">Search</button></form></xoxd-gftb-search>
+</div>
+<h2>Put it on a page</h2>
+<p>Paste these two lines where the box goes. The element draws its own box and keeps its styles to itself. Without scripts the plain form posts to the search page.</p>
+<pre><code>{{EMBED}}</code></pre>
+<p>Only pages on greatfallstoolbus.org may read the answers. On any other site the element says search is not available and offers the search page.</p>
+<p>The colours are custom properties a page may set on the element: <code>--xoxd-gftb-fg</code>, <code>--xoxd-gftb-bg</code>, <code>--xoxd-gftb-muted</code>, <code>--xoxd-gftb-accent</code>, <code>--xoxd-gftb-error</code> and <code>--xoxd-gftb-border</code>.</p>
+</main>
+<script src="/widget/gftb-search.js" defer></script>
+</body>
+</html>

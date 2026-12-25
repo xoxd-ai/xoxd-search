@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* The demo page of <xoxd-gftb-search> (xoxd-search, TIN-8889). It loads no
+ * file. The element styles itself; these rules style the page around it. */
+
+html {
+  color: #1b1b1b;
+  background: #ffffff;
+  font: 100%/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body {
+  max-width: 42em;
+  margin: 0 auto;
+  padding: 1em;
+}
+
+h1 {
+  font-size: 1.6em;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 1.2em;
+  margin-top: 2em;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 0.75em;
+  border: 1px solid #5c5c5c;
+  background: #f4f4f4;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: #0b5cad;
+}
+
+.demo {
+  padding: 1em;
+  border: 1px solid #5c5c5c;
+  border-radius: 0.3em;
+}

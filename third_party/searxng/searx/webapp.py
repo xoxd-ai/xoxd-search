@@ -1053,6 +1053,15 @@ def xoxd_widget_asset(name):
     return Response(response=body, status=200, mimetype=mimetype, headers=headers)
 
 
+@app.route('/widget/gftb/demo', methods=['GET'])
+def xoxd_widget_demo():
+    """The demo page of the <xoxd-gftb-search> element and its embed lines
+    (xoxd_search/widget.py, TIN-8889). Its own script and stylesheet only,
+    under a Content-Security-Policy that allows no inline code."""
+    body, mimetype, headers = xoxd_widget.demo_page()
+    return Response(response=body, status=200, mimetype=mimetype, headers=headers)
+
+
 # Reader: the club site (gftb-site) reads this JSON from the browser. Change
 # the body by adding keys only, and announce it before merge. A key that must
 # change meaning gets a new path. tests/test_widget.py pins it (TIN-8889).
