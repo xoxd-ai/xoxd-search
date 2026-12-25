@@ -62,9 +62,9 @@ SearXNG for search.xoxd.ai, which supersedes search.hewow.gay. Linear: TIN-8889.
 ## Checks
 
 ```bash
-just test                 # asks the GF cell for every row of .github/lanes.json
-just test //tests:all     # or the targets a row names
-just test-local           # bazel --batch test --config=offline //tests:all on this host, non-qualifying
+just test                      # asks the GF cell for every row of .github/lanes.json
+just test //tests:cache_test   # or one target a row names
+just test-local                # the same row targets with bazel --batch --config=offline on this host, non-qualifying
 ```
 
 `just test` runs `gf-test -rows-only` from GloriousFlywheel. Nothing builds
