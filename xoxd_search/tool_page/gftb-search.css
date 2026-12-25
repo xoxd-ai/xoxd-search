@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* The site search page for the Great Falls Tool Bus (xoxd-search, TIN-8889).
+ * It loads no file. The mode follows the device. The colours of the search
+ * element are set here through its custom properties. */
+
+:root {
+  color-scheme: light dark;
+  --fg: #1b1b1b;
+  --bg: #ffffff;
+  --muted: #4a4a4a;
+  --accent: #0b5cad;
+  --error: #a4161a;
+  --border: #5c5c5c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #ececec;
+    --bg: #141414;
+    --muted: #b8b8b8;
+    --accent: #8cc4ff;
+    --error: #ff9a9a;
+    --border: #9a9a9a;
+  }
+}
+
+html {
+  color: var(--fg);
+  background: var(--bg);
+  font: 100%/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body {
+  max-width: 42em;
+  margin: 0 auto;
+  padding: 1em;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5em;
+}
+
+.name {
+  font-weight: 700;
+  font-size: 1.15em;
+}
+
+.credit {
+  color: var(--muted);
+}
+
+h1 {
+  font-size: 1.6em;
+  line-height: 1.2;
+}
+
+a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+xoxd-gftb-search {
+  display: block;
+  margin: 1.5em 0;
+  --xoxd-gftb-fg: var(--fg);
+  --xoxd-gftb-bg: var(--bg);
+  --xoxd-gftb-muted: var(--muted);
+  --xoxd-gftb-accent: var(--accent);
+  --xoxd-gftb-error: var(--error);
+  --xoxd-gftb-border: var(--border);
+}
+
+/* The plain form, before the element's script runs or without it. */
+xoxd-gftb-search form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+}
+
+xoxd-gftb-search label {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+xoxd-gftb-search input[type="search"] {
+  flex: 1 1 10em;
+  min-width: 0;
+  min-height: 2.75em;
+  padding: 0.45em 0.6em;
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.3em;
+}
+
+xoxd-gftb-search button {
+  min-height: 2.75em;
+  padding: 0.45em 0.9em;
+  font: inherit;
+  color: var(--bg);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 0.3em;
+}
+
+xoxd-gftb-search input:focus-visible,
+xoxd-gftb-search button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 1.25em;
+  margin-top: 3em;
+  padding-top: 1em;
+  border-top: 1px solid var(--border);
+}

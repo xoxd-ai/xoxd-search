@@ -109,6 +109,17 @@ pytest_test(
 )
 
 pytest_test(
+    name = "tool_page_test",
+    size = "small",
+    src = "test_tool_page.py",
+    data = [
+        "//:AGENTS.md",
+        "//third_party:searxng_searx",
+    ],
+    deps = ["//xoxd_search"],
+)
+
+pytest_test(
     name = "vendor_test",
     size = "small",
     src = "test_vendor.py",
@@ -341,6 +352,7 @@ test_suite(
         ":suggest_test",
         ":theme_test",
         ":timing_test",
+        ":tool_page_test",
         ":ux_test",
         ":valkey_test",
         ":vendor_test",
