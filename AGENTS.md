@@ -656,6 +656,30 @@ answers are never stored. Plugins answer again on every hit, and `self_info`
 answers with the visitor's address. A query whose first word names an
 answerer (`random`, `avg` and the rest) reads no row.
 
+### Site search page
+
+`/gftb-search` is a public page on search.xoxd.ai for the club site search
+(TIN-8889). The code is `xoxd_search/tool_page.py`, with the page and its
+stylesheet in `xoxd_search/tool_page/`.
+
+- It says what it searches: the club's public pages that its sitemap lists,
+  read about once a day. It says it does not search the members site and
+  lists no tool, and links the members Tools page (Jess, TIN-8889
+  `7e1a79cd`, "Members pages"). It makes no claim about what the service
+  keeps.
+- It holds the `<xoxd-gftb-search>` element around a plain form. With
+  scripts off, or before `/widget/gftb-search.js` is served, the form posts
+  `q` and `engines=gftb` to `/search`.
+- It loads `/gftb-search.css` and `/widget/gftb-search.js` only, under a
+  Content-Security-Policy with `default-src 'none'`, `'self'` for scripts,
+  styles, connections, images and forms, and no inline code. The page caches
+  for five minutes and the stylesheet for an hour. Neither sets a cookie.
+  The default headers still add `X-Robots-Tag: noindex, nofollow`.
+- The mode follows the device. Both modes meet WCAG AA contrast, and the
+  stylesheet sets the element's colours to match.
+- `//tests:tool_page_test` holds the routes, the headers, the form, the words
+  and the contrast.
+
 ## Cache log lines
 
 SearXNG sets the root logger to WARNING when `debug` is off
