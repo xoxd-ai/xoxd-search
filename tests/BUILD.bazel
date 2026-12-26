@@ -331,6 +331,7 @@ test_suite(
         ":extensions_test",
         ":gftb_test",
         ":image_test",
+        ":justfile_test",
         ":latency_test",
         ":onion_test",
         ":settings_test",
@@ -346,5 +347,16 @@ test_suite(
         ":vendor_test",
         ":version_test",
         ":widget_test",
+    ],
+)
+
+pytest_test(
+    name = "justfile_test",
+    size = "small",
+    src = "test_justfile.py",
+    data = [
+        ":BUILD.bazel",
+        "//:.github/lanes.json",
+        "//:Justfile",
     ],
 )
