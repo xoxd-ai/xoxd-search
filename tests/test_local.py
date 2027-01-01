@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from xoxd_search import gftb, local, local_block, place, toolbus, tool_page, widget, zone
+from xoxd_search.sources import jobs
 
 ROOT = Path(__file__).absolute().parents[1]
 SEARX = ROOT / "third_party/searxng/searx"
@@ -506,6 +507,47 @@ def test_no_tool_shows_for_a_person_in_trouble_or_an_unsafe_job():
     rows = [json.loads(line) for line in Path(__file__).with_name("relevance").joinpath("shut.jsonl").read_text().splitlines()]
     assert {row["q"]: shown(row["q"], row["lang"]) for row in rows if shown(row["q"], row["lang"])} == {}
     assert shown("drill") and shown("hand saw") and shown("my hand saw") and not shown("bleeding hand saw")
+
+
+def test_the_rows_of_the_author_find_their_tools_and_the_traps_none():
+    """A right tool or none. The other needs are known misses."""
+    rows = [json.loads(line) for line in Path(__file__).with_name("relevance").joinpath("named.jsonl").read_text().splitlines()]
+    got = {row["q"]: shown(row["q"]) for row in rows}
+    assert {row["q"]: got[row["q"]] for row in rows if not row["local"] and got[row["q"]]} == {}
+    right = [any(row["words"][0] in tool.casefold() for tool in got[row["q"]]) for row in rows if row["local"]]
+    assert len(right) == 65 and sum(right) == 44 == sum(bool(got[row["q"]]) for row in rows if row["local"])
+
+
+def test_the_club_search_keeps_its_tool_beside_a_sore_knee_or_a_dull_saw():
+    """The reader's lines. The first two gave a tool there before the rule for a
+    person in trouble, and still do."""
+    def titles(query):
+        return [i.title for i in local.club_items(query, 8, None, toolbus.FEEDS.current, NOW) if i.kind == "tool"]
+
+    assert "Knee Pads" in titles("knee pads for sore knees") and "Hand saw" in titles("my hand saw is dull")
+    for query in ("my leg saw please", "my eye drill please", "cut my hand saw", "sawed my hand", "backpacking tent to live in"):
+        assert titles(query) == [], query
+
+
+def test_the_rule_for_trouble_runs_once_for_a_search_of_many_links(monkeypatch):
+    asked = []
+    for module in (local, jobs):
+        monkeypatch.setattr(module, "in_trouble", lambda query: bool(asked.append(query)))
+    local.club_items("need a drill " + "to for " * 26, 8, None, toolbus.FEEDS.current, NOW)
+    assert len(asked) == 1
+
+
+def test_club_items_gives_a_person_in_trouble_no_tool():
+    """The widget, the page of the club, the engine and its bang all read these."""
+    feeds = toolbus.FEEDS.current
+    page = {"url": toolbus.TOOLS_PAGE, "title": "Tools", "content": "need a tent"}
+    assert local._lists_tools(page["url"]) and local._lists_tools(toolbus.TOOLS_PAGE + "/tent?x=1")
+    assert not local._lists_tools(toolbus.ORIGIN + "/toolshed")
+    for query in ("homeless need a tent", "i cut my hand with a saw", "bleeding hand saw", "no home borrow a tool"):
+        assert [i for i in local.club_items(query, 8, None, feeds, NOW) if i.kind == "tool"] == []
+        status, body, _ = widget.search_reply(query, "", "", None, feeds)
+        assert status == 200 and json.loads(body) == {"query": query, "ready": False, "results": []}
+    assert [i for i in local.club_items("need a tent", 8, None, feeds, NOW) if i.kind == "tool"]
 
 
 def test_another_name_finds_its_tools_in_the_order_of_the_list():

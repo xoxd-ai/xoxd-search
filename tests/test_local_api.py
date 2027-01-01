@@ -177,9 +177,12 @@ def test_a_tool_that_is_asked_for_is_there(club, q):
     assert titles(ask(club, q=q)[0])
 
 
-def test_the_tools_are_those_of_the_page(club):
-    """No row of the query sets gets a tool here that the page does not choose."""
-    for name in ("queries", "answered", "shut"):
+def test_the_tools_are_those_of_the_page(club, monkeypatch):
+    """Each row of the query sets gets the tools here that the page chooses,
+    the page's cut aside."""
+    monkeypatch.setattr(local_block, "LIMIT", local_api.ASK)
+    some = 0
+    for name in ("queries", "answered", "shut", "named"):
         path = Path(__file__).parent / f"relevance/{name}.jsonl"
         for row in map(json.loads, path.read_text("utf-8").splitlines()):
             where = place.read(row["q"], "all", now=NOW)
@@ -187,8 +190,10 @@ def test_the_tools_are_those_of_the_page(club):
                 continue
             answer = club(where.local_query, where.local_lang, local_api.ASK, 1.0)
             kept = local_api._offered(list(answer.items), answer.strong, where.query)
-            shown = {i.title.casefold() for i in local_block.chosen(answer, where, NOW) if i.kind == "tool"}
-            assert bool(shown) or not [i for i in kept if i.kind == "tool"], row["q"]
+            names = {i.title.casefold() for i in kept if i.kind == "tool"}
+            assert names == {i.title.casefold() for i in local_block.chosen(answer, where, NOW) if i.kind == "tool"}, row["q"]
+            some += bool(names)
+    assert some > 100
 
 
 def test_the_kind_is_filtered_before_the_cut():

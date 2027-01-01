@@ -211,7 +211,7 @@ curl -A "my-agent/1.0" "{SITE}{local_index.STATUS_PATH}"
 ## Local results
 
 - Each item has a kind: {kinds}.
-- `match` is `strong` when the item answers the query itself. `related` means that it only shares words or a purpose with the query. It is not an answer.
+- `match` is `strong` when the item answers the query itself. A `related` tool does the whole job in the query or has the other name that it uses, so it may help. Any other `related` item only shares words with the query and is not an answer.
 - `in_asked_days` is false when the query names days and the event is on another day. It is null when the query names no days.
 - `elsewhere` is true when the query names another place. Then there are no items.
 - `partial` is true when a part of the local search failed. There may be more than the items show.

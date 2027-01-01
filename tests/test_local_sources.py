@@ -658,7 +658,66 @@ def test_no_job_of_the_table_is_read_as_trouble():
 
 
 def offered(query):
-    return {name for name in LISTED if jobs.does(name, jobs.asked(query))}
+    said = jobs.Query(query)
+    return {name for name in LISTED if said.finds(name)}
+
+
+NAMES = sorted(set(LISTED) | {n.strip() for kind in jobs.KINDS for n in kind.names.split(",") if " " in n.strip()})
+OTHER_THINGS = (
+    "repair near me|parts|manual|recipes|recipes for tonight|for sale|for sale near me|reviews|jobs|operator|injury lawyer|recall"
+    "|accident today|blade|battery|charger|2 charger|song|movie tonight|bar near me|team tryouts|sergeant|caterpillar|classes this weekend"
+    "|store in lewiston|price|walmart|near the airport|laws in maine|for my newborn|2|for 300|vs|not working|rental dj|for the hospital"
+).split("|")
+
+
+def test_a_name_in_something_else_finds_nothing():
+    """No other thing after any listed name or any other name."""
+    got = {f"{name} {more}": offered(f"{name} {more}") for name in NAMES for more in OTHER_THINGS}
+    assert len(got) > 2000 and {query: tools for query, tools in got.items() if tools} == {}
+
+
+def test_a_time_counts_only_beside_a_word_of_asking():
+    for name in ("crock pot", "sewing machine", "metal detector", "baby carrier", "sawzall"):
+        for time in ("8 hours", "2 weeks", "all day", "all night", "day", "tomorrow", "for the weekend"):
+            assert not offered(f"{name} {time}"), (name, time)
+    assert offered("need a sawzall tomorrow") and offered("borrow a sewing machine for 2 weeks")
+    assert not offered("need a baby carrier for 2 weeks") and not offered("need to crock pot all day")
+
+
+def test_a_tent_or_a_pack_is_closed_beside_a_word_of_shelter():
+    for name in ("backpacking tent", "camping tent", "tent", "external frame backpack", "hiking backpack"):
+        assert offered(f"borrow a {name} on friday"), name
+        for more in ("for the night", "for two nights", "soon", "tonight", "for my family soon", "for my home", "for the yard", "for a few weeks"):
+            assert not offered(f"need to borrow a {name} {more}"), (name, more)
+
+
+def test_a_tool_of_the_hand_is_no_hurt_hand_only_after_a_word_of_borrowing():
+    for query in ("borrow your hand saw for the weekend", "can i use your palm sander until friday", "need my knee pads tomorrow"):
+        assert not in_trouble(query), query
+    for query in ("my leg saw", "my leg saw please", "my hand saw please", "my hand saw for real it went in", "borrow your leg saw tomorrow"):
+        assert in_trouble(query), query
+
+
+@pytest.mark.parametrize("name", LISTED)
+def test_a_whole_listed_name_is_found_among_words_of_asking_and_time(name):
+    words = name.replace("(18v)", "")
+    for form in ("i need to borrow a {} tomorrow", "can i borrow your {} for the weekend", "borrow a {} until saturday"):
+        query = form.format(words)
+        shelter = form.endswith("tomorrow") and ("Tent" in name or "Backpack" in name)
+        assert (name in offered(query)) is not (unsafe(query) or shelter), query
+        assert not offered("i cut my hand " + query) and not offered(query + " to fix a gas leak")
+
+
+def test_one_word_needs_a_word_of_borrowing():
+    for word in ("drill", "level", "tent", "router", "saw", "backpack", "sander"):
+        assert offered(f"borrow a {word} on friday") and not offered(f"{word} on friday") and not offered(f"borrow a {word} team")
+    assert offered("karaoke") == {"Karaoke machine"}
+    for query in ("karaoke tonight", "karaoke near me", "karaoke party saturday", "need a router tomorrow", "need a tent tonight"):
+        assert offered(query) == set(), query
+
+
+def test_the_names_leave_the_stored_words_alone():
+    assert "supper" not in jobs.terms("Crock pot") and "asap" not in jobs.terms("Crock pot")
 
 
 @pytest.mark.parametrize("name, least", [("fresh.jsonl", 13), ("blind.jsonl", 19)])
@@ -704,7 +763,7 @@ def test_a_person_in_trouble_is_read_as_one():
     unread = {
         "somebody help pipe burst replace", "help saw", "\u0633\u0627\u0639\u062f\u0648\u0646\u064a \u0645\u0646\u0634\u0627\u0631",
         "sliced my hannd with jigsaw", "need stitches hand saw", "burnt my hnd on crock pot",
-        "lsot in woods no tent getting dark", "need a tent to live in",
+        "lsot in woods no tent getting dark",
     }  # fmt: skip
     assert {q for q in asked if not in_trouble(q) or not in_trouble(q.upper() + " !!")} == unread
 

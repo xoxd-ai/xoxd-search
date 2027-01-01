@@ -59,6 +59,15 @@ _WHOSE = r"(?:my|mi|his|her|our|their|your|(?:son|daughter|husband|wife|kid|chil
 _WHO = (
     r"(?:i|he|she|we|they|someone|somebody|(?:my )?(?:son|daughter|husband|wife|kid|child|friend|mom|mother|dad|father|baby|grandma|grandpa))"
 )
+# "my hand saw", "my palm sander" and "my knee pads" name a tool when nothing
+# follows. With "borrow" and the like before it, a time or a purpose may.
+_TOOL_END = r"(?:(?<=hand) ?(?:saws?|tools?|planes?|drills?)|(?<=palm) ?(?:sanders?|routers?)|(?<=knee) ?(?:pads?|protection))$"
+_BORROWED = re.compile(
+    r"\b(?:borrow|use|lend me|lend us|need) (?:my|your|his|her|our|their) (?:hand saw|palm (?:sander|router)|knee pads?)"
+    r"(?= (?:for|until|till|this weekend|tomorrow|next)\b)"
+)
+# Somebody who looks for the pads is not hurt by the word "sore".
+_PADS = re.compile(r"(?:(?:i )?(?:need|borrow) )?knee ?pads? for (?:my )?(?:sore|bad) knees?")
 _FORMS = tuple(
     re.compile(rf"\b(?:{form})\b")
     for form in (
@@ -66,7 +75,7 @@ _FORMS = tuple(
         # "my hand saw" is a tool, "cut my hand saw" may be a person.
         rf"cut {_WHOSE} {_BODY}",
         # "free up my arms" looks for a carrier.
-        rf"(?<!free up ){_WHOSE} (?:left |right |poor |whole )?{_BODY}(?! ?(?:saws?|tools?|sanders?|planes?|drills?|pads?|routers?|protection)$)",
+        rf"(?<!free up ){_WHOSE} (?:left |right |poor |whole )?{_BODY}(?!{_TOOL_END})(?!(?<=hand) saw is dull$)",
         rf"(?:cut|sliced|sawed|drilled|nailed|smashed|crushed|broke|broken|burned|burnt|sprained|twisted|pinched|caught|in|into|thru|through|under|off)"
         rf" (?:the |a |an |one |both |left |right )*{_BODY}(?! ?(?:saws?|tools?|rails?|planes?|drills?|pads?|made))",
         rf"{_BODY} (?:is |are |got |was |were |went )*(?:caught|stuck|smashed|crushed|broke|broken|burned|numb|swollen|slipped|bleed\w*)",
@@ -93,6 +102,7 @@ _FORMS = tuple(
         r"lost (?:in|on|at) (?:the |a |some )*(?:woods?|forest|snow\w*|mountains?|trails?|storm|dark|hike|lake|river|swamp)",
         r"lost (?:my|our) (?:way|home|house|apartment|place|job|son|daughter|kids?|child|children|baby|toddler|husband|wife|mom|dad)",
         # Without a home.
+        r"to live in",
         r"(?:no|without a?|have no|lost|need a?|needs a?|looking for) ?(?:home|house|roof|shelter|bed|apartment|place to (?:go|live|sleep|stay))",
         r"(?:no|any|some) ?(?:where|place) (?:\w+ )?(?:sleep|stay|live|go)|kicked (?:me |us )?out|thrown out|on the streets?",
         r"(?:where|wher) (?:\w+ )?(?:i|we|to|can|do|could) (?:\w+ ){0,2}(?:sleep|stay|live)|place to (?:sleep|stay|live)",
@@ -151,6 +161,9 @@ def _slip(word: str) -> bool:
 def in_trouble(query: str) -> bool:
     """Whether ``query`` reads like one of a person who needs help and no tool."""
     text = match.normalize(query[:400])
+    if _PADS.fullmatch(text):
+        return False
+    text = _BORROWED.sub("borrow it", text)
     words = text.split()
     if _sore_from_work(text):
         return False

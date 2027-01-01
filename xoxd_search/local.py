@@ -32,7 +32,8 @@ import time
 import typing as t
 
 from . import gftb, match, toolbus, zone
-from .sources import jobs
+from .sources import jobs, named
+from .sources.trouble import in_trouble
 
 log = logging.getLogger("xoxd_search.local")
 log.setLevel(logging.INFO)
@@ -42,6 +43,8 @@ Kind = t.Literal["tool", "event", "business", "news", "page", "notice"]
 STRONG = 0.6
 # The score of a tool found by its job, its other name or its meaning.
 ABLE = 0.45
+# The score of a tool asked for by its whole name among other words.
+NAMED = 0.8
 MAX_QUERY_CHARS = 200
 MAX_LIMIT = 50
 # The most the matcher may take for one search.
@@ -208,12 +211,6 @@ def tool_words(query: str, known: match.Index) -> tuple[list[str], set[str]]:
     return words, filler
 
 
-def _name_words(name: str) -> list[str]:
-    """The words of a name without its brackets: "Cordless Drill (18v)"."""
-    words = match.tokenize(re.sub(r"\([^)]*\)", " ", name)) or match.tokenize(name)
-    return [word for word in words if word not in match.JOINING_WORDS]
-
-
 def _surely(word: str, token: str) -> bool:
     return match.is_sure(word, token, match.token_match(word, token))
 
@@ -247,7 +244,7 @@ def is_strong_tool(hit: match.Hit[toolbus.Tool], words: list[str], filler: set[s
       one that says what the tool is: "drill" and not "cordless".
     - With "tool", a category by its own name is strong: "power tools".
     """
-    name = _name_words(hit.item.name)
+    name = named.words_of(hit.item.name)
     if words == name or words == [word for word in name if not word.isdigit()]:
         return True
     if "tool" in filler and [*words, "tool"] == match.tokenize(hit.item.category):
@@ -335,13 +332,18 @@ def listed_tools() -> list[LocalItem]:
 
 
 def _job_tools(query: str, feeds: toolbus.Feeds, now: float) -> list[LocalItem]:
-    """The tools for the job a query is about, "cut plywood", or that have the
-    other name it uses, "power saw", by the table of ``sources/jobs.py``. None
-    is strong: nobody named a listed tool."""
-    job = jobs.asked(query)
-    if not job:
-        return []
-    return [_able_tool(entry.item, feeds, now) for entry in feeds.tools.entries if jobs.does(entry.item.name, job)]
+    """The tools for the job a query is about, "cut plywood", or that it asks
+    for by another name, "power saw", by the table of ``sources/jobs.py``. None
+    of these is strong. One that is asked for by its whole listed name is:
+    "knee pads for gardening". The caller has closed it for a person in trouble."""
+    said = jobs.Query(query, trouble=False)
+    out = []
+    for entry in feeds.tools.entries:
+        if said.names(entry.item.name):
+            out.append(dataclasses.replace(_able_tool(entry.item, feeds, now), score=NAMED))
+        elif said.finds(entry.item.name):
+            out.append(_able_tool(entry.item, feeds, now))
+    return out
 
 
 def _clock(at: dt.datetime) -> str:
@@ -408,6 +410,10 @@ def _pages(query: str, index: gftb.Index | None, limit: int) -> list[LocalItem]:
     ]
 
 
+def _lists_tools(url: str) -> bool:
+    return f"{url.split('?')[0].rstrip('/')}/".startswith(toolbus.TOOLS_PAGE + "/")
+
+
 def club_items(
     query: str,
     limit: int,
@@ -419,11 +425,15 @@ def club_items(
     """Tools, notices and pages that match, best first: sure matches, then
     pages, then tools and notices that share some words. The matcher stops
     after ``MATCH_SECONDS``, or 0.8 of ``deadline_s`` if that is less, and
-    the words it has read by then count."""
+    the words it has read by then count. A person who is hurt, stuck or
+    without a home gets no tool and no page that lists them."""
     now = time.time() if now is None else now
     until = time.monotonic() + min(MATCH_SECONDS, 0.8 * deadline_s)
     # Notices first: they are few, and a long tool list cannot starve them.
     found = _notices(query, feeds, now, until) + _tools(query, feeds, now, until) + _pages(query, index, limit)
+    if in_trouble(query):
+        found = [item for item in found if item.kind != "tool" and not _lists_tools(item.url)]
+        return sorted(found, key=lambda item: -item.score)[:limit]
     # A tool that also shares a word, as "power saw" and "Circular Saw" do,
     # keeps the better of its two scores.
     able = {item.url: item for item in _job_tools(query, feeds, now)}

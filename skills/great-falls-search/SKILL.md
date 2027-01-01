@@ -34,7 +34,7 @@ A client may show these names with a prefix, such as `mcp__great-falls-search__s
 
 - Ask `search_local` first. Set `kind` when you know it: tool, event, news, notice, business or page.
 - "LA" there means Lewiston-Auburn. `search_web` does not read it so. Write "Lewiston Auburn Maine" for the web.
-- `match` is `strong` or `related`. A related item is not an answer. Say that it is only near the question.
+- `match` is `strong` or `related`. A related tool does the whole job that was asked about or has the other name that was used. Offer it as a tool that may help. Any other related item only shares words with the question. Say so.
 - `in_asked_days` false means that the event is on another day than the one asked for.
 - `elsewhere` true means that the query names another place. Use `search_web`.
 - `partial` true means that a part of the local search failed. Say that there may be more.

@@ -28,6 +28,7 @@ import functools
 import re
 
 from .. import match
+from . import named
 from .trouble import in_trouble
 
 
@@ -99,6 +100,18 @@ class Kind:
     words: str = ""
     # These are not in the stored copy, where each word counts alone.
     phrases: tuple[Phrase, ...] = ()
+    # Words that may stand after the name and "for": "a dry bag for the river".
+    uses: str = ""
+    # The one word people say for it. It counts right after "borrow" or "lend",
+    # and with ``needs`` after "need": "need a drill tomorrow".
+    short: str = ""
+    needs: bool = False
+    # A word that finds it when it is the whole search.
+    alone: str = ""
+    # Words that close the rule of ``named.py`` for it.
+    never: frozenset[str] = frozenset()
+    # Whether "for 2" may stand after its name.
+    for_two: bool = False
 
 
 _WOOD = "wood plywood board lumber 2x4 plank"
@@ -113,6 +126,9 @@ KINDS: tuple[Kind, ...] = (
         # Not the saws for metal, tile, holes or trees.
         r"^(?!.*\b(?:chain|hack|tile|wet|hole|pole) ?saw\b).*(?:saw\b|sawzall)",
         jobs=(_job("cut cutting saw trim", _WOOD, extra="sheet piece"),),
+        uses=_WOOD + " building deck fence shed",
+        short="saw",
+        needs=True,
     ),
     Kind(
         r"\b(?:circular|table|miter|mitre|chop|band|scroll|reciprocating|jig|roto) ?saw\b|sawzall",
@@ -148,6 +164,9 @@ KINDS: tuple[Kind, ...] = (
             _job("hang mount put install anchor", "shelf shelves", extra=_ON_A_WALL),
             _job("hang mount", "picture mirror cabinet tv curtain", extra=_ON_A_WALL),
         ),
+        uses="shelf shelves deck furniture drywall wood screw hole",
+        short="drill",
+        needs=True,
     ),
     Kind(r"\bscrewdrivers?\b", jobs=(_job("tighten loosen drive turn", "screw"),)),
     Kind(r"\bwrench(?:es)?\b|\bsocket set\b|\bratchet\b", jobs=(_job("tighten loosen remove", "bolt nut"),)),
@@ -164,6 +183,9 @@ KINDS: tuple[Kind, ...] = (
             ),
             _job("remove strip", "varnish polyurethane", extra="wood floor furniture table door from"),
         ),
+        uses="wood floor furniture table deck dresser chair cabinet desk",
+        short="sander",
+        needs=True,
     ),
     Kind(
         # "router" alone is as often a box for the internet.
@@ -174,6 +196,8 @@ KINDS: tuple[Kind, ...] = (
             _job("rout cut cutting", "groove dado", extra="wood board"),
             _job("trim", "laminate", extra="countertop edge"),
         ),
+        uses="wood edge",
+        short="router",
     ),
     Kind(
         r"\blevel\b",
@@ -184,6 +208,8 @@ KINDS: tuple[Kind, ...] = (
             _job("draw mark", "line", "wall", "straight level"),
         ),
         words="tile",
+        uses="hanging shelf shelves picture tile deck cabinet",
+        short="level",
         phrases=(
             _said(_SHELVES + " picture frame cabinet", "crooked uneven", beside="wall come floor or hang"),
             _said("picture frame " + _SHELVES, "wall", "even straight level", beside="hang"),
@@ -202,6 +228,7 @@ KINDS: tuple[Kind, ...] = (
         "framing square, carpenters square",
         jobs=(_job("mark", "angle", extra="right 90 degree wood board"), _job("check", "corner", "square")),
         words="measure framing",
+        uses="framing deck rafter stair",
         phrases=(
             _said("corner", "true 90", "deck frame box degree", beside="make check sure if board square"),
             _said("mark draw", "line", "2x4 2x6 board plank lumber plywood", beside="straight across"),
@@ -215,6 +242,7 @@ KINDS: tuple[Kind, ...] = (
         "pex expander, pex tool",
         jobs=(_job("connect join install expand", "pex", extra="pipe tubing fitting water line"),),
         words="pipe plumbing water line",
+        uses="pipe plumbing bathroom kitchen",
     ),
     Kind(
         r"\bsewing machine\b",
@@ -225,6 +253,7 @@ KINDS: tuple[Kind, ...] = (
             _job("patch", "jeans pants"),
             _job("make", "curtain quilt clothes"),
         ),
+        uses=_CLOTH + " costume halloween quilting hemming",
         phrases=(
             _said("zipper", "broke broken stuck replace fix repair", beside=_CLOTHES + " bag winter"),
             _said("too", "long", "curtain pants jeans dress skirt sleeve", beside="shirt"),
@@ -256,6 +285,9 @@ KINDS: tuple[Kind, ...] = (
         "potluck party",
         (_job("keep", "warm", "soup stew chili food", "potluck party"),),
         "slow cook soup stew potluck",
+        uses="soup stew chili church supper",
+        # These are recipes, with "need" too.
+        never=_words("hour day night all whole"),
         phrases=(
             # No beans: some are poison when they are cooked slowly.
             _said("keep serve", "warm hot", "soup stew chili meatball cider", "party potluck guest supper", beside="church mulled"),
@@ -264,11 +296,14 @@ KINDS: tuple[Kind, ...] = (
             _said("make cook", "soup stew chili", "people crowd", beside="large"),
         ),
     ),
-    Kind(r"\btent\b", "camping tent, camp tent, hiking tent", words="camping campsite sleep outdoors shelter"),
+    Kind(r"\btent\b", "camping tent, camp tent, hiking tent", words="camping campsite sleep outdoors shelter", uses="camping camp campground hike hiking backpacking", short="tent", never=named.SHELTER, for_two=True),
     Kind(
         r"\bbackpack\b",
         "rucksack, hiking backpack, hiking pack, camping backpack, backpacking pack",
         words="hike hiking trail camping",
+        uses="hike hiking trail camping",
+        short="backpack",
+        never=named.SHELTER,
     ),
     Kind(
         r"\bbaby carrier\b|\bchild carrier\b",
@@ -276,6 +311,8 @@ KINDS: tuple[Kind, ...] = (
         "hike hiking trail walking",
         # Without the walk it is a question about pregnancy.
         (_job("carry", "baby child kid toddler", "hike hiking trail"),),
+        # These may tell the age of a baby.
+        never=_words("hour day night week month year"),
     ),
     Kind(
         r"\bsnow ?shoes?\b",
@@ -283,6 +320,7 @@ KINDS: tuple[Kind, ...] = (
         # "walk in the snow" alone is a song.
         jobs=(_job("walk", "snow", "deep winter trail"), _job("hike", "snow", extra="deep winter trail")),
         words="winter hiking trail",
+        uses="winter snow hike hiking trail",
     ),
     Kind(
         r"\bdry bag\b",
@@ -290,6 +328,7 @@ KINDS: tuple[Kind, ...] = (
         "kayak kayaking canoe boat",
         (_job("keep", "dry", "gear kayak kayaking canoe boat", "clothes phone"),),
         "paddle waterproof",
+        uses="river lake paddling rafting camping phone gear",
         phrases=(
             _said(
                 "keep protect", "dry wet rain soaked", "canoe kayak river rafting paddling",
@@ -306,6 +345,7 @@ KINDS: tuple[Kind, ...] = (
         "floor flooring tile gardening",
         (_job("protect", "knee", extra="floor flooring tile gardening working"),),
         "kneel flooring tile",
+        uses="laying installing garden weeding carpet roofing concrete",
     ),
     Kind(
         r"\bmetal detector\b",
@@ -318,12 +358,16 @@ KINDS: tuple[Kind, ...] = (
             ),
         ),
         words="buried",
+        uses="beach field park coin treasure ring jewelry gold",
     ),
     Kind(
         r"\bkaraoke\b",
         "karaoke player, karaoke system, karaoke party",
         "home birthday kids",
         words="sing singing",
+        uses="party wedding",
+        short="karaoke",
+        alone="karaoke",
         phrases=(
             _said("sing singing", "party", beside="birthday guest entertainment everybody everyone up"),
             _said("host", "singing", "contest"),
@@ -365,8 +409,10 @@ _GENERAL = _words("make put keep fix find check remove install pick clean turn r
 def asked(query: str) -> tuple[str, ...]:
     """The words of ``query`` that may name a job or a kind of tool, in order.
     None when it names something else or reads like one of a person in trouble."""
-    if in_trouble(query):
-        return ()
+    return () if in_trouble(query) else _wanted(query)
+
+
+def _wanted(query: str) -> tuple[str, ...]:
     tokens = match.tokenize(query)
     pairs = set(zip(tokens, tokens[1:]))
     if not _NAMES.isdisjoint(pairs) or ("best" in tokens and _BEST_WAY.isdisjoint(pairs)):
@@ -374,7 +420,7 @@ def asked(query: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(word for word in tokens if word not in _AROUND and word != "best"))
 
 
-@functools.lru_cache(maxsize=1024)
+@functools.lru_cache(maxsize=4096)  # more than toolbus.MAX_TOOLS
 def _kinds(name: str) -> tuple[tuple[tuple[frozenset[str], ...], frozenset[str], tuple[Job | Phrase, ...]], ...]:
     """The other names, the words beside them, the jobs and the phrases of each kind the
     tool ``name`` is."""
@@ -396,6 +442,72 @@ def does(name: str, words: tuple[str, ...]) -> bool:
         any(other <= said and said - other <= beside for other in names) or any(job.fits(words) for job in jobs)
         for names, beside, jobs in _kinds(name)
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class _Called:
+    """What the tool is called on the list, what else, and the words around."""
+
+    own: tuple[str, ...]
+    others: tuple[tuple[str, ...], ...]
+    kinds: tuple[Kind, ...]
+    around: named.Around
+
+
+@functools.lru_cache(maxsize=4096)
+def _called(name: str) -> _Called:
+    low = name.casefold()
+    kinds = tuple(kind for pattern, kind in _COMPILED if pattern.search(low))
+    return _Called(
+        tuple(named.words_of(name)),
+        tuple(tuple(match.tokenize(other)) for kind in kinds for other in kind.names.split(",") if other.strip()),
+        kinds,
+        named.Around(
+            frozenset().union(*(_words(kind.uses) for kind in kinds)),
+            frozenset().union(*(_words(kind.beside) for kind in kinds)),
+            frozenset().union(*(kind.never for kind in kinds)),
+            any(kind.for_two for kind in kinds),
+        ),
+    )
+
+
+class Query:
+    """One search, read once for the whole list of tools. ``trouble`` is the
+    answer of ``in_trouble`` when the caller has it."""
+
+    def __init__(self, query: str, trouble: bool | None = None):
+        self._closed = in_trouble(query) if trouble is None else trouble
+        self._job = () if self._closed else _wanted(query)
+        self._words = match.tokenize(query)
+        self._named = named.Query("" if self._closed else query)
+        self._texts: dict[str, tuple[str, ...]] = {}
+
+    def _whole_job(self, tool: str, text: str) -> bool:
+        if text not in self._texts:
+            self._texts[text] = _wanted(text)
+        words = self._texts[text]
+        return bool(words) and any(job.fits(words) for _, _, jobs in _kinds(tool) for job in jobs)
+
+    def names(self, tool: str) -> bool:
+        """Whether it holds the whole listed name of ``tool`` and asks for it."""
+        called = _called(tool)
+        return self._named.asks_for(called.own, called.around, functools.partial(self._whole_job, tool))
+
+    def finds(self, tool: str) -> bool:
+        """Whether ``tool`` is for the job it tells or is asked for there by any
+        of its names."""
+        called = _called(tool)
+        shelter = any(kind.never is named.SHELTER for kind in called.kinds)
+        if shelter and not named.SHELTER.isdisjoint(self._words):
+            return False
+        if does(tool, self._job) or self.names(tool):
+            return True
+        job = functools.partial(self._whole_job, tool)
+        return any(self._named.asks_for(other, called.around, job) for other in called.others) or any(
+            (kind.alone and self._words == [kind.alone])
+            or (kind.short and self._named.asks_to_borrow(kind.short, kind.needs, called.around, job))
+            for kind in called.kinds
+        )
 
 
 def terms(name: str) -> str:

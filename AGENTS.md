@@ -889,9 +889,22 @@ processes. `xoxd_search/local_index.py` is the provider
   edit. `sources/trouble.py` closes every tool block, a tool by its own name
   included, for a person who is hurt, stuck, lost or without a home. "help"
   alone closes nothing. `tests/relevance/shut.jsonl` holds rows that stay empty
-  and `answered.jsonl` rows that keep their tools. The table is this repository's,
-  matched and embedded and never shown. A change to it changes the stored
-  words, so the next ingest run drops those vectors and makes new ones.
+  and `answered.jsonl` rows that keep their tools. `local.club_items` keeps the
+  rule too, so the widget, `/gftb-search`, the `gftb` engine and its bang give
+  such a person no tool and say nothing about why. The table of
+  `jobs.py` is this repository's, matched and embedded and never shown. A change
+  to its jobs or other names changes the stored words, so the next ingest run
+  drops those vectors and makes new ones.
+- `sources/named.py` finds a tool by its whole name, or another name of it in
+  `jobs.py`, in a longer search: "need a cordless drill tomorrow". Every word
+  beside the name must be one of asking, of time or of this place or follow
+  "for" and be listed for that kind. One unknown word closes it, so "sewing
+  machine repair" and "level 2 charger" show nothing. A word such as "drill" or
+  "level" must follow "borrow" or the like. "karaoke" counts alone. A time
+  counts only when the search says "borrow", "need" or the like, since "crock pot
+  8 hours" is a recipe. `Kind.never` closes more: a tent or a pack beside "night"
+  or "home" may be for a person with no home. `tests/relevance/named.jsonl` holds
+  its rows, marked as those of the author of the rule or of its reader. None of its words are in the stored copy.
 - `//tests:local_pg_test` runs the SQL on a real PostgreSQL when
   `XOXD_TEST_PG_URL` is set, and is skipped in GF's rows. Run it by hand after
   any change to the SQL. `//tests:local_index_test`, `//tests:ingest_test` and

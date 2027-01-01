@@ -405,6 +405,7 @@ pytest_test(
         "fixtures/toolbus-cards.json",
         "fixtures/toolbus-notices.json",
         "relevance/answered.jsonl",
+        "relevance/named.jsonl",
         "relevance/shut.jsonl",
         "//third_party:searxng/searx/engines/gftb.py",
         "//third_party:searxng/searx/settings.yml",
@@ -483,6 +484,7 @@ pytest_test(
     data = [
         "fixtures/toolbus-cards.json",
         "relevance/answered.jsonl",
+        "relevance/named.jsonl",
         "relevance/queries.jsonl",
         "relevance/shut.jsonl",
         "//:AGENTS.md",
