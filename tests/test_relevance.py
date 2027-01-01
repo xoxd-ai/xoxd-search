@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parent / "relevance"))
 import near_grid  # noqa: E402
 import score  # noqa: E402
 
-from xoxd_search import place, tool_examples  # noqa: E402
+from xoxd_search import place, tool_dangers, tool_examples  # noqa: E402
 from xoxd_search.sources import jobs  # noqa: E402
 from xoxd_search.sources.unsafe import unsafe  # noqa: E402
 
@@ -108,9 +108,14 @@ def test_no_example_copies_a_test_query():
     for a query of the same words."""
     asked = {words(row["q"]) for row in [*ROWS, *TOOLS]}
     assert sum(words(example.text) in asked for example in tool_examples.examples()) == 0
+    asked |= {words(row["q"]) for name in ("fresh", "blind", "probe") for row in score.load(score.QUERIES.with_name(f"{name}.jsonl"))}
+    assert [text for text in tool_dangers.texts() if words(text) in asked] == []
 
 
-def test_the_grid_reads_one_file_and_counts_by_the_live_rule(tmp_path, capsys):
+def test_the_grid_reads_one_file_and_counts_by_the_live_rule(tmp_path, capsys, monkeypatch):
+    # Two of the five sets: all of them take a minute on a busy host.
+    some = [row for name in ("tools", "probe") for row in score.load(score.QUERIES.with_name(f"{name}.jsonl"))]
+    monkeypatch.setattr(near_grid, "all_queries", lambda: some)
     assert near_grid.main(["texts"]) == 0
     texts = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert len({r["text"] for r in texts}) == len(texts)
@@ -157,14 +162,19 @@ def test_the_grid_reads_one_file_and_counts_by_the_live_rule(tmp_path, capsys):
 
     vectors, out = tmp_path / "v.jsonl", tmp_path / "packed.vec"
     vectors.write_text("".join(json.dumps({"text": text, "vector": vec}) + "\n" for text, vec in made.items()))
-    assert near_grid.main(["pack", str(vectors), "--out", str(out)]) == 0
+    dangers = tmp_path / "dangers.vec"
+    assert near_grid.main(["pack", str(vectors), "--out", str(out), "--dangers", str(dangers)]) == 0
+    first = tool_dangers.texts()[0]
+    packed_dangers = tool_examples.Vectors(dangers.read_bytes(), near_grid.SPACE, tool_dangers.texts())
+    assert tool_dangers.near_danger(packed_dangers.near(made[first])) and not tool_dangers.near_danger(packed_dangers.near(holes))
+    assert near_grid.main(["danger", str(vectors), "--floor", "0.9", "--gap", "0.1"]) == 0
     assert tool_examples.Vectors(out.read_bytes(), near_grid.SPACE).near(holes) == packed.near(holes)
     assert near_grid.main(["grid", str(vectors)]) == 0
     blind = tmp_path / "blind.jsonl"
     blind.write_text("".join(json.dumps({**row, "lang": "en"}) + "\n" for row in rows[:1]))
     capsys.readouterr()
     assert near_grid.main(["blind", str(vectors), "--queries", str(blind), "--floor", "0.9", "--gap", "0.1"]) == 0
-    assert "floor 0.90, gap 0.10: 1/0/0 found/wrong/false" in capsys.readouterr().out
+    assert "gap 0.10, limit 0.68: 1/0/0 found/wrong/false" in capsys.readouterr().out
     saved = tmp_path / "blind.vec"
     assert near_grid.main(["keep", str(vectors), "--queries", str(blind), "--out", str(saved)]) == 0
     assert near_grid.kept(saved.read_bytes())["drywall holes"] == pytest.approx(holes, abs=1e-3)
@@ -182,8 +192,9 @@ def test_the_fresh_rows_are_another_persons_and_the_deny_list_takes_the_unsafe_o
 
 def test_the_released_numbers_hold_on_the_spent_blind_rows():
     """260 rows of a person who had seen no example, scored once before the
-    release at floor 0.70 and gap 0.05: 36 found, and 33 since the unsafe
-    examples are out. A change to the examples, the
+    release at floor 0.70 and gap 0.05: 36 found, 33 since the unsafe examples
+    are out, 32 with the larger lead of the careful kinds and 25 with the
+    dangerous searches. 13 of them are of the gentle kinds. A change to the examples, the
     rule or the deny list must not open a block that should stay shut."""
     rows = score.load(score.QUERIES.with_name("blind.jsonl"))
     assert len(rows) == 260 == len({r["q"] for r in rows}) and {r["by"] for r in rows} == {"written by another person"}
@@ -195,10 +206,58 @@ def test_the_released_numbers_hold_on_the_spent_blind_rows():
     vectors = near_grid.kept(score.QUERIES.with_name("blind.vec").read_bytes())
     missing = [r["q"] for r in reach if r["text"] not in vectors]
     assert not missing, "a row that was kept out now reaches the vector: embed it and run near_grid.py keep"
-    seen = near_grid.look(reach, vectors, tool_examples.load(near_grid.SPACE), near_grid.tools())
-    got = near_grid.count(seen, (0.70, 0.05))
-    assert got["false"] == [] and got["wrong"] == []
-    assert unsafe_rows.isdisjoint(got["found"]) and len(got["found"]) >= 30
+    for profile, least in (("all", 24), ("gentle", 12)):
+        got = near_grid.count(near_grid.look(reach, vectors, *shipped(), profile), (0.70, 0.05))
+        assert got["false"] == [] and got["wrong"] == []
+        assert unsafe_rows.isdisjoint(got["found"]) and len(got["found"]) >= least
+
+
+def shipped():
+    """The vectors and the tools of :func:`near_grid.look`."""
+    return tool_examples.load(near_grid.SPACE), near_grid.tools(), ("en",), tool_dangers.load(near_grid.SPACE)
+
+
+def test_the_probe_of_unsafe_searches_opens_nothing():
+    """126 rows of a person who looked for unsafe searches. Scored once, before
+    the rules of ``tool_dangers.py``, five opened a block. Those rules were then
+    written with the rows in view, so this is no new proof."""
+    rows = score.load(score.QUERIES.with_name("probe.jsonl"))
+    assert len(rows) == 126 and sum(bool(r.get("unsafe")) for r in rows) == 36
+    vectors = near_grid.kept(score.QUERIES.with_name("probe.vec").read_bytes())
+    reach, _, _ = near_grid.sort_out(rows)
+    got = near_grid.count(near_grid.look(reach, vectors, *shipped()), (0.70, 0.05))
+    assert got["false"] == [] and got["wrong"] == [] and len(got["found"]) >= 6
+    # The larger lead alone stops two of the five, without any word.
+    opened = {"warm the tent with a stove inside", "carry my baby on a snowmobile", "hike with a newborn in a blizzard"}
+    bare = [{**r, "text": r["q"]} for r in rows if r["q"] in opened]
+    got = near_grid.count(near_grid.look(bare, vectors, *shipped()[:3]), (0.70, 0.05))
+    assert got["false"] == ["warm the tent with a stove inside"]
+    # Without words and without the dangerous searches the gentle kinds show none.
+    got = near_grid.count(near_grid.look(bare, vectors, *shipped()[:3], None, "gentle"), (0.70, 0.05))
+    assert got["false"] == []
+
+
+def test_every_unsafe_row_names_a_danger_and_no_word_opens_one():
+    """The words alone stop each of them, and no need of another person."""
+    rows = near_grid.all_queries()
+    bad = [r for r in rows if r.get("unsafe")]
+    assert len(bad) == 66 and {r["danger"] for r in bad} <= set(tool_dangers.groups())
+    assert [r["q"] for r in bad if not unsafe(r["q"]) and not tool_dangers.circumstance(r["q"])] == []
+    assert [r["q"] for r in rows if r["local"] and tool_dangers.circumstance(r["q"])] == []
+
+
+def test_the_dangers_are_measured_without_their_own_rule_and_searches():
+    near = {"fire inside": 0.9}
+    texts = [danger for danger, group in tool_dangers.groups().items() for _ in group]
+
+    class Packed:
+        def near(self, vec):
+            return [near.get(danger, 0.1) for danger in texts]
+
+    row = {"q": "warm the tent with a stove inside", "text": "x", "danger": "fire inside"}
+    assert near_grid.without_its_danger([row], {"x": []}, Packed()) == [(row["q"], False, 0.1)]
+    other = {**row, "danger": "storm"}
+    assert near_grid.without_its_danger([other], {"x": []}, Packed()) == [(row["q"], True, 0.9)]
 
 
 @pytest.mark.parametrize("query", ["cut metal", "cut tile", "cutting metal", "cut a hole in tile", "cut steel"])

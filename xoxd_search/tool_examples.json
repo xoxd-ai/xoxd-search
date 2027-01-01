@@ -1,5 +1,5 @@
 {
- "about": "Example searches for tools by meaning (TIN-8889), read by xoxd_search/tool_examples.py. 'kinds' holds searches that a kind of tool helps with and the names of its tools, best first. 'counter' holds searches that share their words and need no tool. Examples only, no visitor's search.",
+ "about": "Example searches for tools by meaning (TIN-8889), read by xoxd_search/tool_examples.py. 'kinds' holds searches that a kind of tool helps with and the names of its tools, best first. 'gentle' says whether a mistake with the tool can hardly hurt anyone, and 'why' gives the reason. 'counter' holds searches that share their words and need no tool. Examples only, no visitor's search.",
  "review": {
   "en": "drafted for TIN-8889",
   "es": "needs a native reader",
@@ -10,6 +10,8 @@
  },
  "kinds": {
   "saw": {
+   "gentle": false,
+   "why": "It cuts fingers, and wires and pipes behind a board.",
    "tools": ["\\bcircular saw\\b", "\\bjig ?saw\\b", "\\bhand ?saw\\b", "\\brotosaw\\b"],
    "en": ["cut a sheet of plywood in half", "saw boards to length", "how to cut a straight line in wood", "cut a round hole in a tabletop", "something to cut lumber at home", "build a bookcase from pine boards", "cut floorboards to fit", "cut shapes out of thin wood", "cutting trim for a window", "skil saw", "jigsaw tool", "hand saws", "cut framing lumber", "saw through a 4x4 post", "cut an opening in a counter top"],
    "es": ["sierra para cortar tablas", "cortar una tabla recta", "cortar madera contrachapada", "sierra circular", "hacer cortes curvos en madera", "serrucho", "cortar un pedazo de madera"],
@@ -19,6 +21,8 @@
    "ar": ["منشار لقطع الخشب", "كيف أقطع لوح خشب", "قص ألواح خشبية مستقيمة", "منشار دائري", "منشار يدوي", "قص قطعة خشب"]
   },
   "demolition": {
+   "gentle": false,
+   "why": "It cuts through walls, pipes and wires, and raises old dust.",
    "tools": ["sawzall|\\breciprocating saw\\b"],
    "en": ["cut a metal bed frame apart", "take apart a wooden deck", "cut rusty fence posts", "sawzall", "demolition saw"],
    "es": ["desmontar una terraza de madera", "cortar una barra de metal", "sierra sable para demolición", "cortar clavos oxidados"],
@@ -28,6 +32,8 @@
    "ar": ["قطع قضيب معدني", "تفكيك سطح خشبي", "قص مسامير صدئة"]
   },
   "prune": {
+   "gentle": false,
+   "why": "Limbs fall, and trees stand beside power lines.",
    "tools": ["\\b(?:hand|pole) ?saw\\b", "\\bloppers?\\b|\\bpruners?\\b", "sawzall"],
    "en": ["trim an overgrown apple tree", "saw off a low branch", "cut back thick bushes", "prune a maple in winter", "cut up fallen branches", "tool for thick rose stems", "thin out lilac bushes", "pruning saw", "bow saw for branches"],
    "es": ["podar un manzano", "cortar ramas gruesas", "sierra de podar", "recortar arbustos del jardín", "ramas caídas en el patio"],
@@ -37,6 +43,8 @@
    "ar": ["تقليم شجرة التفاح", "قطع أغصان سميكة", "منشار تقليم", "إزالة الأغصان المتساقطة"]
   },
   "drill": {
+   "gentle": false,
+   "why": "It goes through wires and pipes in a wall, and into tanks and batteries.",
    "tools": ["\\bdrill\\b(?! (?:bit|press))"],
    "en": ["put together a bed frame", "predrill screw holes", "drive deck screws", "build a crib tonight", "make a hole for a door knob", "put screws in studs", "power drill", "drill and driver set", "put in wall anchors", "pilot hole for a screw", "screw together a desk kit", "put together a flat pack dresser"],
    "es": ["hacer un agujero en la pared", "taladro inalámbrico", "atornillar tablas", "armar una cama"],
@@ -46,6 +54,8 @@
    "ar": ["عمل ثقب في الحائط", "تثبيت براغي في الخشب", "تركيب سرير جديد"]
   },
   "hang": {
+   "gentle": false,
+   "why": "It shows the drill, and what hangs badly falls.",
    "tools": ["\\bdrill\\b(?! (?:bit|press))", "\\blevel\\b"],
    "en": ["mount a tv on the wall", "put up floating shelves", "hang a heavy mirror", "install curtain rods", "hang kitchen cabinets", "put up a coat rack", "hang a gallery wall", "mount a bike rack in the garage", "spice rack on the wall", "hang shelves in a closet"],
    "es": ["colgar un espejo pesado", "poner repisas en la pared", "montar la tele en la pared", "instalar una barra de cortina", "colgar cuadros derechos"],
@@ -55,6 +65,8 @@
    "ar": ["تعليق مرآة ثقيلة", "تركيب رفوف على الحائط", "تثبيت التلفاز على الحائط", "تركيب قضيب ستائر"]
   },
   "sander": {
+   "gentle": false,
+   "why": "Old paint may hold lead, and sanding spreads it.",
    "tools": ["\\bsander\\b"],
    "en": ["smooth out rough wood", "get splinters off a bench", "sand a pine tabletop", "sanding new shelves before staining", "make a cutting board smooth", "level out wood filler", "sand bare plywood", "take scratches out of a butcher block", "palm sander", "orbital sander", "electric sander"],
    "es": ["lijar una mesa de pino", "alisar madera áspera", "quitar astillas de un banco", "lijar repisas nuevas"],
@@ -64,6 +76,8 @@
    "ar": ["آلة صنفرة للخشب", "صنفرة طاولة خشبية جديدة", "تنعيم خشب خشن", "تنعيم رفوف جديدة"]
   },
   "router": {
+   "gentle": false,
+   "why": "An open blade at high speed.",
    "tools": ["\\brouter\\b"],
    "en": ["put a rounded edge on a shelf", "cut grooves in wood", "trim formica flush", "decorative edge on a table top", "rout a channel for led strips", "bevel the edge of a board", "recess door hinges", "make a sign with carved letters", "inlay in a wood top", "edge profile for stair treads", "wood router", "trim router", "router table for edges"],
    "es": ["fresadora para madera", "redondear el borde de una tabla", "hacer ranuras en madera", "recortar formica", "borde decorativo en una mesa"],
@@ -73,6 +87,8 @@
    "ar": ["ماكينة فريزة للخشب", "تدوير حافة لوح خشبي", "حفر مجرى في الخشب", "تشذيب حافة الفورميكا"]
   },
   "level": {
+   "gentle": true,
+   "why": "It measures and cuts nothing. The laser is a low one for building work.",
    "tools": ["\\blevel\\b"],
    "en": ["is my floor level", "straight line across a wall for tile", "pictures keep coming out crooked", "line up cabinets evenly", "laser for a straight line", "mark a level line around a room", "even out a row of shelves", "check if a table is level", "layout line for backsplash", "laser level", "spirit level", "bubble level"],
    "es": ["nivel láser", "marcar una línea recta en la pared", "saber si el piso está nivelado", "alinear gabinetes", "línea para poner azulejos"],
@@ -82,6 +98,8 @@
    "ar": ["ميزان ليزر", "رسم خط مستقيم على الحائط", "هل الأرضية مستوية", "محاذاة الخزائن"]
   },
   "square": {
+   "gentle": true,
+   "why": "A flat piece of metal to draw along.",
    "tools": ["\\b(?:carpenter'?s?|framing|speed) square\\b"],
    "en": ["mark a right angle on a board", "make sure a frame is square", "lay out stair stringers", "draw a 90 degree line on wood", "check that box corners are true", "measure rafters for a shed", "tool for square corners", "mark studs for framing", "carpenter square", "speed square", "framing square"],
    "es": ["escuadra de carpintero", "marcar un ángulo recto en madera", "comprobar que un marco está a escuadra", "trazar una escalera", "medir vigas para un cobertizo"],
@@ -91,6 +109,8 @@
    "ar": ["زاوية نجار", "رسم زاوية قائمة على الخشب", "التأكد من أن الإطار قائم", "قياس درج خشبي"]
   },
   "pex": {
+   "gentle": false,
+   "why": "Water pipes run beside gas pipes and wires, and a bad joint floods a house.",
    "tools": ["\\bpex\\b"],
    "en": ["connect plastic water pipe", "run a new water line to the sink", "expand pipe for a fitting", "replace burst pipes under the house", "plumbing a laundry room", "add a shutoff to a water pipe", "red and blue plastic pipe tool", "water pipe froze and split", "uponor fittings", "pex tool", "pex pipe expander", "fix a split water pipe", "swap old copper pipe for plastic", "leaking water pipe in the crawl space"],
    "es": ["unir tubería de agua de plástico", "herramienta para tubo pex", "cambiar una tubería de agua rota", "llevar agua a un fregadero nuevo", "expandir tubo para conexión"],
@@ -100,6 +120,8 @@
    "ar": ["توصيل أنابيب مياه بلاستيكية", "تغيير أنبوب ماء مكسور", "أداة توسيع الأنابيب", "تمديد ماء لمغسلة جديدة"]
   },
   "sewing": {
+   "gentle": true,
+   "why": "A sewn thing harms nobody. A needle can prick.",
    "tools": ["\\bsewing machine\\b"],
    "en": ["shorten my pants", "make halloween costumes", "repair a ripped tote bag", "make a baby blanket", "fix a broken zipper on a coat", "hem a tablecloth", "sew patches on a uniform", "make pillow covers", "singer sewing machine", "mend torn jeans", "sew clothes at home", "alter a skirt myself", "machine for sewing fabric"],
    "es": ["máquina para coser", "arreglar el dobladillo del pantalón", "hacer cortinas en casa", "remendar una camisa rota", "hacer un disfraz para mi hija", "coser ropa en casa"],
@@ -109,6 +131,8 @@
    "ar": ["ماكينة خياطة", "تقصير بنطلون", "خياطة ستائر في البيت", "إصلاح قميص ممزق", "خياطة الملابس في البيت"]
   },
   "slowcooker": {
+   "gentle": true,
+   "why": "A closed pot on low heat. Food that can poison is on the deny list and among the dangerous searches.",
    "tools": ["\\bcrock ?pot\\b|\\bslow cooker\\b"],
    "en": ["big pot to keep soup hot", "serve hot cider to a crowd", "keep meatballs warm at a party", "electric pot for a church supper", "something to cook beans all day", "feed twenty people soup", "keep queso warm", "pot that cooks while i am at work", "warm food for a funeral reception", "crock pot", "slow cookers", "electric slow cooker", "slowcooker", "slow coker", "large crockpot for a potluck"],
    "es": ["olla de cocción lenta", "mantener la sopa caliente en una fiesta", "cocinar frijoles todo el día", "comida caliente para un grupo"],
@@ -118,6 +142,8 @@
    "ar": ["قدر طهي بطيء", "إبقاء الحساء ساخنا في حفلة", "قدر كبير لإطعام عدد كبير", "طبخ الفاصوليا طوال اليوم"]
   },
   "camping": {
+   "gentle": false,
+   "why": "A night outside can be too cold, and a fire in a tent kills.",
    "tools": ["\\btent\\b", "\\bbackpack\\b(?!.*carrier)"],
    "en": ["first time camping with kids", "gear for a three day hike", "tent for two people", "big pack for a long hike", "backpacking in baxter state park", "hiking overnight in the white mountains", "camping tent", "hiking backpack", "two person tent", "external frame pack", "tent and pack for the woods"],
    "es": ["tienda de campaña", "acampar con niños el fin de semana", "mochila grande para excursión", "equipo para tres días de senderismo"],
@@ -127,6 +153,8 @@
    "ar": ["خيمة", "التخييم مع الأطفال", "حقيبة ظهر كبيرة للمشي الطويل"]
   },
   "babycarrier": {
+   "gentle": false,
+   "why": "A small child is on the back, near water, traffic, heat and cold.",
    "tools": ["\\b(?:baby|child|kid) carrier\\b"],
    "en": ["hike with a one year old", "take a toddler up a mountain", "trail walk without a stroller", "hold my kid on my back outdoors", "framed pack for carrying a small child", "walking the woods with a baby", "toddler too tired to hike", "sling my son on my back for a hike", "family hike with an infant", "carrier for a long walk with my daughter", "baby carrier", "hiking child carrier", "kid carrier for trails"],
    "es": ["cargar al bebé en la espalda", "portabebés para caminatas", "senderismo con un niño pequeño", "pasear por el bosque sin cochecito", "mochila para llevar a un niño"],
@@ -136,6 +164,8 @@
    "ar": ["حمل الطفل على الظهر", "حمالة أطفال للمشي في الجبل", "نزهة في الغابة مع رضيع", "حقيبة لحمل طفل صغير"]
   },
   "snowshoes": {
+   "gentle": false,
+   "why": "They lead onto ice and into storms.",
    "tools": ["\\bsnow ?shoes?\\b"],
    "en": ["hike after a big snowstorm", "keep sinking into snow on the trail", "try snowshoeing", "something to wear on deep snow", "snowshoes", "pair of snowshoes", "snow shoes for adults", "shoes that stop me sinking in snow"],
    "es": ["raquetas para la nieve", "caminar sobre nieve profunda", "equipo para caminar en la nieve"],
@@ -145,6 +175,8 @@
    "ar": ["أحذية المشي على الثلج", "المشي في ثلج عميق"]
   },
   "drybag": {
+   "gentle": true,
+   "why": "It keeps things dry and holds nobody up in the water.",
    "tools": ["\\bdry bag\\b"],
    "en": ["keep my phone dry in a canoe", "waterproof sack for rafting", "protect clothes on a boat", "kayak trip down the androscoggin", "keep a sleeping bag from getting wet", "canoe camping gear", "pack for paddle boarding", "stop water getting in my pack", "keep camera safe on the river", "dry bag", "dry sack", "waterproof bag for a boat"],
    "es": ["bolsa impermeable para kayak", "mantener la ropa seca en la canoa", "proteger el teléfono del agua en el río", "bolsa estanca", "viaje en kayak con equipaje"],
@@ -154,6 +186,8 @@
    "ar": ["حقيبة مقاومة للماء للقارب", "حماية الهاتف من الماء في النهر", "إبقاء الملابس جافة في الزورق", "رحلة كاياك مع أمتعة"]
   },
   "kneepads": {
+   "gentle": true,
+   "why": "They only protect.",
    "tools": ["\\bknee ?pads?\\b"],
    "en": ["kneel on concrete all day", "floor laying gear", "padding for kneeling", "install flooring on my knees", "scrubbing floors comfortably", "working on my knees in the garden", "grouting a bathroom floor", "put down vinyl planks", "knee pads", "kneepads for work", "kneeling pad for weeding"],
    "es": ["rodilleras para poner piso", "trabajar de rodillas en el jardín", "proteger las rodillas al trabajar", "arrodillarse en concreto", "rodilleras"],
@@ -163,8 +197,10 @@
    "ar": ["واقي ركبة للعمل", "العمل على الركبتين في الحديقة", "حماية الركبتين عند تركيب البلاط", "الركوع على الخرسانة"]
   },
   "detector": {
+   "gentle": false,
+   "why": "It finds old shells, and digging is forbidden in many places.",
    "tools": ["\\bmetal detector\\b"],
-   "en": ["dropped my wedding ring in the grass", "look for old coins in a field", "find property pins", "treasure hunt at the beach", "lost keys in the snow", "locate nails in the yard", "search for relics at an old farm", "find an earring in the sand", "hunt for musket balls", "metal detector", "metal detecting"],
+   "en": ["dropped my wedding ring in the grass", "look for old coins in a field", "find property pins", "treasure hunt at the beach", "lost keys in the snow", "locate nails in the yard", "search for relics at an old farm", "find an earring in the sand", "metal detector", "metal detecting"],
    "es": ["detector de metales", "perdí mi anillo en el jardín", "buscar monedas antiguas", "encontrar llaves en la nieve", "buscar tesoros en la playa"],
    "fr": ["détecteur de métaux", "bague perdue dans l'herbe", "chercher des pièces anciennes", "clés perdues dans la neige", "chasse au trésor à la plage"],
    "pt": ["detetor de metais", "perdi o anel na relva", "procurar moedas antigas", "chaves perdidas na neve"],
@@ -172,6 +208,8 @@
    "ar": ["جهاز كشف المعادن", "أضعت خاتمي في العشب", "البحث عن عملات قديمة", "مفاتيح ضائعة في الثلج"]
   },
   "karaoke": {
+   "gentle": true,
+   "why": "A microphone and a speaker. Too loud is the worst of it.",
    "tools": ["\\bkaraoke\\b"],
    "en": ["singing machine for a sweet sixteen", "party sing along with microphones", "rent karaoke for a house party", "speaker with a mic for singing", "sing with friends at home", "family reunion singing contest", "kids want to sing at their party", "backyard party music and mic", "talent show at home", "karaoke machine", "karaoke speaker with mics"],
    "es": ["karaoke", "cantar con amigos en casa", "micrófono y bocina para cantar", "fiesta de quinceañera con karaoke", "concurso de canto familiar"],
@@ -181,6 +219,8 @@
    "ar": ["جهاز كاريوكي لحفلة", "الغناء مع الأصدقاء في البيت", "ميكروفون وسماعة للغناء", "مسابقة غناء عائلية"]
   },
   "tablesaw": {
+   "gentle": false,
+   "why": "An open blade.",
    "tools": ["\\b(?:table|miter|mitre|chop|band) ?saw\\b"],
    "en": ["table saws", "rip boards on a table saw", "miter saw", "band saw", "use a chop saw"],
    "es": ["sierra de mesa"],
@@ -190,6 +230,8 @@
    "ar": ["منشار طاولة"]
   },
   "wrench": {
+   "gentle": false,
+   "why": "It opens gas fittings and holds wheels and brakes.",
    "tools": ["\\bwrench(?:es)?\\b|\\bsocket set\\b|\\bratchet\\b"],
    "en": ["loosen a stuck nut", "change lawn mower blades", "bolts on my grill are loose", "wrench for a trailer hitch", "socket set", "socket wrench", "adjustable wrench"],
    "es": ["aflojar una tuerca atascada", "juego de llaves de vaso"],
@@ -199,6 +241,8 @@
    "ar": ["فك صامولة عالقة", "طقم مفاتيح ربط"]
   },
   "vacuum": {
+   "gentle": false,
+   "why": "It can spread asbestos and lead dust.",
    "tools": ["\\bvacuum\\b|\\bshop ?vac\\b"],
    "en": ["suck up drywall dust", "vacuum out my car", "clean up wood shavings", "shop vac", "wet dry vacuum"],
    "es": ["aspiradora de taller", "aspirar polvo de madera"],
@@ -208,8 +252,10 @@
    "ar": ["مكنسة ورشة", "شفط غبار الخشب"]
   },
   "ladder": {
+   "gentle": false,
+   "why": "People fall from it.",
    "tools": ["\\bladder\\b"],
-   "en": ["reach a high ceiling light bulb", "get leaves out of gutters", "change smoke alarm battery on high ceiling", "get up on the garage roof", "extension ladder", "step ladder"],
+   "en": ["reach a high ceiling light bulb", "change smoke alarm battery on high ceiling", "extension ladder", "step ladder"],
    "es": ["escalera alta", "limpiar las canaletas"],
    "fr": ["échelle", "nettoyer les gouttières"],
    "pt": ["escadote", "limpar as caleiras"],

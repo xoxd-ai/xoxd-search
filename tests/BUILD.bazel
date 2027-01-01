@@ -480,6 +480,8 @@ pytest_test(
         "relevance/blind.vec",
         "relevance/fresh.jsonl",
         "relevance/near_grid.py",
+        "relevance/probe.jsonl",
+        "relevance/probe.vec",
         "relevance/queries.jsonl",
         "relevance/score.py",
         "relevance/tools.jsonl",

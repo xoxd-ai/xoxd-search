@@ -6,6 +6,7 @@ tests/test_local_pg.py runs the statements themselves."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime as dt
 import json
 import socket
@@ -22,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 # ingest is not used here: status_reply imports it, and the first import on a
 # busy host takes longer than the limit under test.
-from xoxd_search import config, ingest, local, local_index as li, runtime, tool_examples, toolbus  # noqa: E402, F401
+from xoxd_search import config, ingest, local, local_index as li, runtime, tool_dangers, tool_examples, toolbus  # noqa: E402, F401
 from xoxd_search.sources import jobs  # noqa: E402
 from xoxd_search.sources.registry import SOURCES  # noqa: E402
 
@@ -687,12 +688,25 @@ def test_near_tools_ask_no_embedder_and_read_the_cached_vector(monkeypatch):
     monkeypatch.setattr(runtime, "config", lambda: cfg)
     monkeypatch.setattr(li, "_index", lambda: ix)
     monkeypatch.setattr(tool_examples, "load", lambda space: Packed())
+    far = [0.1]
+    monkeypatch.setattr(tool_dangers, "load", lambda space: types.SimpleNamespace(near=lambda vec, until: far))
     monkeypatch.setattr(toolbus.FEEDS, "_feeds", toolbus.Feeds(tools=toolbus.match.Index(map(toolbus._tool_entry, listed))))
     for vec, key in (([0.6, 0.8], None), (None, "k")):
         (item,) = li.near_tools(vec, key, 1.0)
         assert item.title == "Sewing machine" and item.score == local.ABLE < local.STRONG
     assert gateway.texts == [] and [params for _, params in ix.pool.asked] == [{"key": "k", "model": ix.space}]
     assert li.near_tools(None, None, 1.0) == []
+    # The setting reaches the vote: no tool that can hurt, unless all are asked for.
+    monkeypatch.setattr(Packed, "near", lambda *_: [0.9 if e.kind == "drill" else 0.2 for e in tool_examples.examples()])
+    assert li.near_tools([0.6, 0.8], None, 1.0) == []
+    gentle, cfg = cfg, dataclasses.replace(cfg, local_tool_kinds="all")
+    assert li.near_tools([0.6, 0.8], None, 1.0)[0].title.startswith("DeWalt")
+    cfg = gentle
+    # One dangerous search near, or no time to look at them.
+    for danger in ([0.1, tool_dangers.NEAR], None):
+        monkeypatch.setattr(tool_dangers, "load", lambda space, near=danger: types.SimpleNamespace(near=lambda *_: near))
+        assert li.near_tools([0.6, 0.8], None, 1.0) == []
+    monkeypatch.setattr(tool_dangers, "load", lambda space: types.SimpleNamespace(near=lambda vec, until: far))
     # No such row, a broken table, too late, no list of tools and switched off.
     for rows in ([], UndefinedTable()):
         monkeypatch.setattr(li, "_index", lambda rows=rows: index({li.CACHED_VECTOR_SQL: rows}))

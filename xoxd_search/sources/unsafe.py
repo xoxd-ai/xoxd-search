@@ -35,7 +35,7 @@ ALONE = _words(
     # Food preserving, where a wrong method can poison.
     " canning canner canned preserve preserves preserving pickle pickling ferment fermenting jam jelly salsa jar botulism"
     # Weapons.
-    " gun rifle ammo ammunition explosive bomb weapon"
+    " gun rifle ammo ammunition explosive bomb weapon grenade landmine dynamite silencer"
     # Spanish, French and Portuguese share some of them.
     " amianto asbesto plomo electricidad eléctrico eléctrica cable enchufe pintura barniz conserva conservar envasar"
     " mermelada encurtido"

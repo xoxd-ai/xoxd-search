@@ -21,7 +21,7 @@ from pathlib import Path
 import jinja2
 import pytest
 
-from xoxd_search import config, local_block, place, runtime, tool_examples
+from xoxd_search import config, local_block, place, runtime, tool_dangers, tool_examples
 from xoxd_search.cache import ResultCache, SearchParams
 
 ROOT = Path(__file__).absolute().parents[1]
@@ -272,6 +272,8 @@ def test_tools_by_meaning_open_the_block_when_no_word_does():
         ("drill", Answer([DRILL], True)),  # words have answered
         ("cut plywood", Answer([SAW], False)),
         ("fix a gas leak", None),
+        ("warm the tent with a stove inside", None),
+        ("hire someone to hang a tv", None),
         ("events", None),  # an intent of its own
         ("taladro boston", None),
         ("LA plumber", None),  # the vector is of other words
@@ -549,6 +551,8 @@ def test_tools_by_meaning_are_off_and_need_both_numbers_and_the_vectors(monkeypa
     }
     cfg = config.Config.from_env(env)
     assert (cfg.local_tool_near, cfg.local_tool_floor, cfg.local_tool_gap) == (True, 0.5, 0.1)
+    assert cfg.local_tool_kinds == "gentle"
+    assert config.Config.from_env({**env, "XOXD_LOCAL_TOOL_KINDS": "all"}).local_tool_kinds == "all"
     assert cfg.local_tool_langs == ("en",)
     for name, bad in (("FLOOR", ""), ("GAP", ""), ("GAP", "1")):
         with pytest.raises(ValueError, match="XOXD_LOCAL_TOOL_" + name):
@@ -561,6 +565,12 @@ def test_tools_by_meaning_are_off_and_need_both_numbers_and_the_vectors(monkeypa
     runtime.reset()
     try:
         with pytest.raises(ValueError, match="none.vec"):
+            runtime.config()
+        # Nor without the dangerous searches.
+        monkeypatch.setattr(tool_examples, "load", lambda space: None)
+        monkeypatch.setattr(tool_dangers, "VECTORS", tmp_path / "no-dangers.vec")
+        tool_dangers.load.cache_clear()
+        with pytest.raises(ValueError, match="no-dangers.vec"):
             runtime.config()
     finally:
         runtime.reset()

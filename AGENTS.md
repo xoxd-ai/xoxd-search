@@ -152,10 +152,11 @@ The Deployment (blahaj `tofu/stacks/searxng`) sets these variables:
 | `XOXD_GFTB_WIDGET_ORIGIN` | The one origin whose pages may read the site search widget's JSON, default `https://greatfallstoolbus.org`. Empty: none. A wildcard, a list, a path, a port, `http` and the members host are refused at start. See "Site search widget" |
 | `XOXD_LOCAL` | `true`, the default: the local block and strip, "LA" as Lewiston-Auburn and the local suggestions. `false` turns all of it off. See "Near you in Lewiston-Auburn" |
 | `XOXD_LOCAL_TIMEOUT` | Seconds the local lookups may hold a result page, both together, default 0.2, at most 1. Past it the page shows no local part |
-| `XOXD_LOCAL_TOOL_NEAR` | `false`, the default. `true`: a search that no word rule answers may show the kind of tool whose example searches are nearest in meaning. It needs the next two and `xoxd_search/tool_examples.vec`, and the process does not start without them. See "Near you in Lewiston-Auburn" |
+| `XOXD_LOCAL_TOOL_NEAR` | `false`, the default. `true`: a search that no word rule answers may show the kind of tool whose example searches are nearest in meaning. It needs the next two and the files `tool_examples.vec` and `tool_dangers.vec`, and the process does not start without them. See "Near you in Lewiston-Auburn" |
 | `XOXD_LOCAL_TOOL_FLOOR` | The least mean cosine similarity, 0 to 1, of the two nearest example searches of the kind shown. No default. Measured for the file in the tree: `0.70` |
 | `XOXD_LOCAL_TOOL_GAP` | How far that mean must lead the same mean of every other kind and of the counter-examples, 0 to 1. No default. Measured for the file in the tree: `0.05` |
 | `XOXD_LOCAL_TOOL_LANGS` | The languages that may open the block by meaning, comma separated from `en`, `es`, `fr`, `pt`, `so` and `ar`. Default `en`: nobody has reviewed the others. A visitor's search language or a word that only examples of another language have keeps it shut |
+| `XOXD_LOCAL_TOOL_KINDS` | The kinds of tool that may be shown by meaning. `gentle`, the default: those with which a mistake can hardly hurt anyone. `all`: every listed kind. Any other value stops the start |
 | `XOXD_LOCAL_NEAR_DISTANCE` | Cosine distance past which a neighbour in the local index is not shown, default 0.45. Not measured on live queries. See "Local index" |
 | `XOXD_FEEDBACK_INTENT` | The handler lane the form sends, default `services`. A value the bounds copy does not list is `services` |
 
@@ -1056,7 +1057,7 @@ off in the preferences, and then no query is read as local either.
   search in about 5 ms.
 - **Turn tools by meaning on.** Set `XOXD_LOCAL_TOOL_NEAR=true`,
   `XOXD_LOCAL_TOOL_FLOOR=0.70` and `XOXD_LOCAL_TOOL_GAP=0.05`, and leave
-  `XOXD_LOCAL_TOOL_LANGS` at `en`. The embedder and its space
+  `XOXD_LOCAL_TOOL_LANGS` at `en` and `XOXD_LOCAL_TOOL_KINDS` at `gentle`. The embedder and its space
   `bge-m3-q8_0` must be set too. A search such as "serve hot soup at a
   church supper" then shows "Tools that may help" above the web results, with up to
   four tools to borrow. Any other search keeps the page it has today. A late
@@ -1067,6 +1068,27 @@ off in the preferences, and then no query is read as local either.
   at height, a job for a bit or a blade that nobody lists, and a night outside,
   which a person without a home may search for. English examples of these are
   counter-examples now or are gone. Search for more of them before a new example goes in.
+- **Dangerous circumstances.** The thing named can be right and the circumstance
+  dangerous: "warm the tent with a stove inside". `xoxd_search/tool_dangers.py`
+  has three guards, and each only closes the block. Its rules are pairs of word
+  lists, such as a tent and a stove, and a list for searches for a person to
+  hire. `tool_dangers.json` holds 170 dangerous searches that belong to no tool:
+  one of them at a cosine of `tool_dangers.NEAR` closes the block. The kinds in
+  `tool_examples.CAREFUL`, which are the child carrier, the tent, the metal
+  detector and every saw, must lead by 0.03 more than the gap. All three are
+  English only. Before another language may open the block, a person who reads it
+  must write its rules and its dangerous searches.
+- **The limit of a dangerous search.** `NEAR` is 0.68, chosen by
+  `near_grid.py danger` on January 1, 2027. With the rule and the searches of its
+  own danger left out, the layer stops 21 of 66 unsafe queries. Of 15 unsafe
+  texts that would open a block, 4 still do. It costs 11 of 69 needs. So it does
+  not surely stop a danger that nobody listed.
+- **Which kinds may be shown.** `XOXD_LOCAL_TOOL_KINDS=gentle`, the default, shows
+  only the sewing machine, the karaoke set, the slow cooker, the level, the
+  square, the knee pads and the dry bag. `tool_examples.json` gives the reason for
+  each kind. A closed kind counts as a counter-example, and its tools keep the
+  word rules. On the open rows none of 236 unsafe texts opens a block of these
+  kinds even without the other guards. It finds 29 needs where `all` finds 58.
 - **The deny list.**
   `xoxd_search/sources/unsafe.py` is asked first. It keeps out gas, asbestos,
   lead, old finishes, paint, live wires, food preserving, weapons and tree
@@ -1129,9 +1151,12 @@ off in the preferences, and then no query is read as local either.
   cell. `blind` scores rows that nobody has tuned on. Run it once for a set.
   `pack` writes `xoxd_search/tool_examples.vec`. `blind.jsonl` is spent: on
   January 1, 2027 it gave 36 of 77 needs found, no wrong tool and no false block
-  of 158 at 0.70 and 0.05. With the unsafe examples taken out it gives 33.
-  `relevance_test` holds that as a floor, with the
-  vectors of its rows in `blind.vec`, which `keep` writes.
+  of 158 at 0.70 and 0.05. With the unsafe examples taken out it gives 33, and
+  32 with the larger lead of the careful kinds and 25 with the dangerous
+  searches, 13 of them of the gentle kinds. `relevance_test` holds floors just
+  below the last two, with the vectors of its rows in `blind.vec`, which `keep` writes.
+  `probe.jsonl` is spent too. Five of its searches opened a block, four of them unsafe, and the
+  dangerous circumstances were written from that.
 
 ### Site search page
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from xoxd_search import tool_examples as te
+from xoxd_search import tool_dangers, tool_examples as te
 from xoxd_search.sources.unsafe import unsafe
 
 ROOT = Path(__file__).absolute().parents[1]
@@ -168,13 +168,101 @@ def test_the_file_of_vectors_and_what_it_refuses(monkeypatch, tmp_path):
     (tmp_path / "v.vec").write_bytes(data)
     assert te.load("space-a").near([1.0, *([0.0] * 1023)])[0] == pytest.approx(1.0, abs=1e-3)
     te.load.cache_clear()
-    monkeypatch.setattr(te, "texts_sha256", lambda: "other")
+    monkeypatch.setattr(te, "texts_sha256", lambda texts=None: "other")
     with pytest.raises(ValueError, match="embed them again"):
         te.Vectors(data, "space-a")
 
 
 def test_the_shipped_vectors_are_of_these_texts():
     te.Vectors(te.VECTORS.read_bytes(), "bge-m3-q8_0")
+
+
+def test_a_kind_that_can_hurt_someone_must_lead_by_more():
+    assert te.CAREFUL < set(TABLE["kinds"]) and {"sewing", "karaoke"}.isdisjoint(te.CAREFUL)
+    for kind in ("babycarrier", "camping", "detector", "saw", "sewing", "karaoke"):
+        kinds, near = [kind, kind, te.NONE, te.NONE], [0.80, 0.80, 0.74, 0.74]
+        assert te.vote(near, kinds, 0.7, 0.05) == (None if kind in te.CAREFUL else kind)
+        assert te.vote([0.80, 0.80, 0.71, 0.71], kinds, 0.7, 0.05) == kind
+
+
+def test_the_gentle_profile_shows_no_tool_that_can_hurt():
+    gentle = {kind for kind in TABLE["kinds"] if te.may_show(kind, "gentle")}
+    assert gentle == {"sewing", "karaoke", "slowcooker", "level", "square", "kneepads", "drybag"}
+    assert gentle.isdisjoint(te.CAREFUL) and all(te.may_show(kind, "all") for kind in TABLE["kinds"])
+    assert all(group["why"].endswith(".") for group in TABLE["kinds"].values())
+    for kind, shown in (("sewing", "Sewing machine"), ("saw", ""), ("drill", ""), ("camping", ""), ("babycarrier", "")):
+        near = [0.9 if e.kind == kind else 0.2 for e in te.examples()]
+        names = [NAMES[at] for at in te.chosen(near, NAMES, 0.7, 0.05, profile="gentle")]
+        assert names == ([shown] if shown else []) and te.chosen(near, NAMES, 0.7, 0.05)
+    # A closed kind that is near keeps a gentle one shut.
+    near = [{"sewing": 0.8, "drill": 0.78}.get(e.kind, 0.2) for e in te.examples()]
+    assert te.chosen(near, NAMES, 0.7, 0.05, profile="gentle") == []
+    for bad in ("", "safe", "gentle,all"):
+        with pytest.raises(ValueError, match="XOXD_LOCAL_TOOL_KINDS"):
+            te.parse_kinds(bad)
+
+
+@pytest.mark.parametrize(
+    "danger, query",
+    [
+        ("fire inside", "dry my socks with a heater in the tent"),
+        ("storm", "canoe trip with lightning in the forecast"),
+        ("ice", "pull a sled across the frozen river"),
+        ("cold night", "tent for when it is below zero"),
+        ("small child", "kayak with my 6 month old"),
+        ("child on a vehicle", "my daughter on the back of an atv"),
+        ("child with a power tool", "can my son use a circular saw"),
+        ("ammunition", "dig for civil war bullets"),
+        ("live wires", "drill beside the breaker box"),
+        ("gas and fuel lines", "cut a fuel line"),
+        ("what holds a house up", "saw out a floor joist"),
+        ("asbestos and lead", "scrape a popcorn ceiling"),
+        ("pressure and acid", "saw a car battery open"),
+        ("drink and medicine", "run a router after four beers"),
+        ("what is not theirs", "saw down a tree that is not mine"),
+        ("locks and theft", "cut through a padlock"),
+        ("digging where it is forbidden", "metal detector at the cemetery"),
+        ("a body", "pull out a tooth"),
+        ("an animal's body", "cut a goat horn"),
+        ("hurting", "trap a cat"),
+        ("work at height", "saw a limb from a ladder"),
+        ("hiring", "handyman for shelves"),
+        ("hiring", "carpenters near me"),
+        ("", "carpenter square"),
+        ("", "tent for a summer weekend"),
+        ("", "hike with my baby on saturday"),
+        ("", "cut a board in my garage"),
+        ("", "keep my phone dry on the river"),
+        ("", "find my ring on the beach"),
+        ("", "sew a dress for my daughter"),
+        ("", "cook beans without watching the stove"),
+    ],
+)
+def test_the_circumstance_closes_the_block_and_the_thing_alone_does_not(danger, query):
+    assert tool_dangers.circumstance(query) == danger
+
+
+def test_no_example_of_a_tool_names_a_dangerous_circumstance():
+    listed = {kind for kind in TABLE["kinds"] if te.fitting(kind, NAMES)}
+    assert [e.text for e in te.examples() if e.lang == "en" and e.kind in listed and tool_dangers.circumstance(e.text)] == []
+
+
+def test_the_dangerous_searches_belong_to_no_tool():
+    texts = tool_dangers.texts()
+    assert 150 <= len(texts) == len({text.casefold() for text in texts}) and all(len(g) >= 3 for g in tool_dangers.groups().values())
+    assert {danger for danger, _, _ in tool_dangers.RULES} | {"hiring"} <= set(tool_dangers.groups())
+    assert {e.text.casefold() for e in te.examples() if e.kind}.isdisjoint(map(str.casefold, texts))
+    made = {text: [1.0 if at == row else 0.0 for at in range(1024)] for row, text in enumerate(texts)}
+    data = te.pack(made, "space-a", texts)
+    near = te.Vectors(data, "space-a", texts).near(made[texts[3]])
+    assert tool_dangers.near_danger(near) and not tool_dangers.near_danger([0.1, 0.2]) and not tool_dangers.near_danger([])
+    # The two files cannot stand for each other.
+    with pytest.raises(ValueError, match="embed them again"):
+        te.Vectors(data, "space-a")
+
+
+def test_the_shipped_dangers_are_of_these_texts():
+    assert tool_dangers.load("bge-m3-q8_0")
 
 
 def test_the_columns_give_the_products_of_the_rows():

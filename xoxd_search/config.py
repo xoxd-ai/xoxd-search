@@ -275,6 +275,7 @@ class Config:
     local_tool_floor: float = 0.0
     local_tool_gap: float = 0.0
     local_tool_langs: tuple[str, ...] = ("en",)
+    local_tool_kinds: str = "gentle"
 
     # The site search: pages one crawl reads, and the origin whose pages may
     # read the widget's JSON ("" for none). See "Site search widget".
@@ -381,6 +382,7 @@ class Config:
             local_tool_floor=_float(env, "XOXD_LOCAL_TOOL_FLOOR", cls.local_tool_floor),
             local_tool_gap=_float(env, "XOXD_LOCAL_TOOL_GAP", cls.local_tool_gap),
             local_tool_langs=tool_examples.parse_langs(env.get("XOXD_LOCAL_TOOL_LANGS", "en")),
+            local_tool_kinds=tool_examples.parse_kinds(env.get("XOXD_LOCAL_TOOL_KINDS", cls.local_tool_kinds)),
             gftb_max_pages=gftb_max_pages(env),
             gftb_widget_origin=parse_widget_origin(env.get("XOXD_GFTB_WIDGET_ORIGIN", cls.gftb_widget_origin)),
         )

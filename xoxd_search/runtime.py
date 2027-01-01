@@ -12,7 +12,7 @@ import threading
 import typing as t
 
 from . import counters as ctr
-from . import local_block, tool_examples
+from . import local_block, tool_dangers, tool_examples
 from .cache import ResultCache
 from .clients import ClientCounter, RateLimiter
 from .config import Config
@@ -54,6 +54,7 @@ def config() -> Config:
             if cfg.local_tool_near:
                 # Raises while the image has no vectors for them.
                 tool_examples.load(cfg.embed_space)
+                tool_dangers.load(cfg.embed_space)
             startup_log.info("%s", startup_line(cfg))
             _STATE["config"] = cfg
         return _STATE["config"]

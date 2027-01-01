@@ -33,6 +33,13 @@ DIMENSIONS = 1024
 LANGS = ("en", "es", "fr", "pt", "so", "ar")
 # The kind of a counter-example.
 NONE = ""
+# The kinds of tool with which a mistake can hurt someone: a child on a back, a
+# night outside, old shells in the ground and every saw. They must lead by more.
+CAREFUL = frozenset({"babycarrier", "camping", "detector", "saw", "demolition", "prune", "tablesaw"})
+CAREFUL_LEAD = 0.03
+# ``gentle`` shows by meaning only the kinds with which a mistake can hardly
+# hurt anyone. tool_examples.json gives the reason for each kind.
+PROFILES = ("gentle", "all")
 # A value is stored as one byte: -127 to 127, plus 127. So is one of the query.
 _STEPS = 127
 # The bytes of one example in a column. The sum of 1024 products of two bytes
@@ -115,24 +122,29 @@ def parse_langs(raw: str) -> tuple[str, ...]:
     return langs
 
 
-def texts_sha256() -> str:
-    return hashlib.sha256("\n".join(example.text for example in examples()).encode()).hexdigest()
+def texts_sha256(texts: t.Sequence[str] | None = None) -> str:
+    return hashlib.sha256("\n".join(_or_examples(texts)).encode()).hexdigest()
 
 
-def pack(vectors: t.Mapping[str, t.Sequence[float]], space: str) -> bytes:
-    """The bytes of ``tool_examples.vec``: the sha256 of all that follows it,
-    one line of JSON, then one row of bytes for each example. ``vectors`` maps
-    each text to its vector."""
-    rows = [vectors[example.text] for example in examples()]
+def _or_examples(texts: t.Sequence[str] | None) -> t.Sequence[str]:
+    return [example.text for example in examples()] if texts is None else texts
+
+
+def pack(vectors: t.Mapping[str, t.Sequence[float]], space: str, texts: t.Sequence[str] | None = None) -> bytes:
+    """The bytes of a file of vectors: the sha256 of all that follows it, one
+    line of JSON, then one row of bytes for each of ``texts``, the examples when
+    none are given. ``vectors`` maps each text to its vector."""
+    rows = [vectors[text] for text in _or_examples(texts)]
     scale = max(abs(value) for row in rows for value in row) / _STEPS
-    head = {"space": space, "dimensions": DIMENSIONS, "rows": len(rows), "scale": scale, "texts_sha256": texts_sha256()}
+    head = {"space": space, "dimensions": DIMENSIONS, "rows": len(rows), "scale": scale, "texts_sha256": texts_sha256(texts)}
     body = b"".join(bytes(round(value / scale) + _STEPS for value in row) for row in rows)
     rest = json.dumps(head).encode() + b"\n" + body
     return hashlib.sha256(rest).hexdigest().encode() + b"\n" + rest
 
 
 class Vectors:
-    """The vectors of :func:`examples`, read from the bytes of :func:`pack`.
+    """The vectors of ``texts``, the examples when none are given, read from the
+    bytes of :func:`pack`. ``name`` is the file's, for the errors.
 
     The image has no array library. Each of the 1024 columns is held as one
     large whole number with four bytes for each example, so adding two columns
@@ -142,18 +154,20 @@ class Vectors:
     Raises ``ValueError`` when a byte has changed or when they are of another
     embedding space or of other texts than this tree has."""
 
-    def __init__(self, data: bytes, space: str) -> None:
+    def __init__(
+        self, data: bytes, space: str, texts: t.Sequence[str] | None = None, name: str = VECTORS.name
+    ) -> None:
         digest, _, rest = data.partition(b"\n")
         if digest != hashlib.sha256(rest).hexdigest().encode():
-            raise ValueError(f"{VECTORS.name} is cut short or damaged: it does not fit its checksum")
+            raise ValueError(f"{name} is cut short or damaged: it does not fit its checksum")
         first, _, body = rest.partition(b"\n")
         head = json.loads(first)
         if head["space"] != space:
-            raise ValueError(f"{VECTORS.name} is of the space {head['space']} and the searches are of {space}")
-        if head["texts_sha256"] != texts_sha256() or head["rows"] != len(examples()):
-            raise ValueError(f"{VECTORS.name} is not of the texts in {TEXTS.name}: embed them again")
+            raise ValueError(f"{name} is of the space {head['space']} and the searches are of {space}")
+        if head["texts_sha256"] != texts_sha256(texts) or head["rows"] != len(_or_examples(texts)):
+            raise ValueError(f"{name} is not of the texts in this tree: embed them again")
         if head["dimensions"] != DIMENSIONS or len(body) != DIMENSIONS * head["rows"]:
-            raise ValueError(f"{VECTORS.name} is cut short")
+            raise ValueError(f"{name} is cut short")
         self._scale = float(head["scale"])
         self._count = head["rows"]
         self._sums = [sum(body[at : at + DIMENSIONS]) for at in range(0, len(body), DIMENSIONS)]
@@ -190,11 +204,15 @@ class Vectors:
 @functools.lru_cache(maxsize=1)
 def load(space: str) -> Vectors:
     """The vectors in the image, or ``ValueError`` when they cannot be used."""
+    return read(VECTORS, space)
+
+
+def read(path: Path, space: str, texts: t.Sequence[str] | None = None) -> Vectors:
     try:
-        data = VECTORS.read_bytes()
+        data = path.read_bytes()
     except FileNotFoundError:
-        raise ValueError(f"XOXD_LOCAL_TOOL_NEAR needs {VECTORS.name}, which this image does not have") from None
-    return Vectors(data, space)
+        raise ValueError(f"XOXD_LOCAL_TOOL_NEAR needs {path.name}, which this image does not have") from None
+    return Vectors(data, space, texts, path.name)
 
 
 def best(near: t.Sequence[float], kinds: t.Sequence[str | None]) -> tuple[str, float, float]:
@@ -218,29 +236,53 @@ def best(near: t.Sequence[float], kinds: t.Sequence[str | None]) -> tuple[str, f
 
 def vote(near: t.Sequence[float], kinds: t.Sequence[str | None], floor: float, gap: float) -> str | None:
     """The kind of tool to show: the :func:`best` one when its score is at
-    ``floor`` or above and leads every other kind by ``gap``, else None."""
+    ``floor`` or above and leads every other kind by :func:`lead_for`, else
+    None."""
     kind, score, lead = best(near, kinds)
-    return kind if kind != NONE and score >= floor and lead >= gap else None
+    return kind if kind != NONE and score >= floor and lead >= lead_for(kind, gap) else None
+
+
+def lead_for(kind: str, gap: float) -> float:
+    return gap + CAREFUL_LEAD if kind in CAREFUL else gap
+
+
+def parse_kinds(raw: str) -> str:
+    """``XOXD_LOCAL_TOOL_KINDS``: one of ``PROFILES``."""
+    if raw.strip() not in PROFILES:
+        raise ValueError(f"XOXD_LOCAL_TOOL_KINDS must be one of {', '.join(PROFILES)}, got {raw!r}")
+    return raw.strip()
+
+
+def may_show(kind: str, profile: str) -> bool:
+    """Whether a kind of tool may be shown by meaning in a profile."""
+    return profile == "all" or _table()["kinds"][kind]["gentle"]
 
 
 @functools.lru_cache(maxsize=4)
 def _listed(
-    names: tuple[str, ...], langs: tuple[str, ...]
+    names: tuple[str, ...], langs: tuple[str, ...], profile: str = "all"
 ) -> tuple[dict[str, list[int]], tuple[str | None, ...]]:
     """The places of the tools of each kind, and the kind of each example for
-    :func:`vote`: a counter-example's for a kind that nobody lists, and None for
+    :func:`vote`: a counter-example's for a kind that nobody lists or that the
+    profile does not show, and None for
     an example of a tool in a language that may not open the block."""
-    places = {kind: fitting(kind, names) for kind in _patterns()}
+    places = {kind: fitting(kind, names) if may_show(kind, profile) else [] for kind in _patterns()}
     return places, tuple((e.kind if e.lang in langs else None) if places.get(e.kind) else NONE for e in examples())
 
 
 def chosen(
-    near: t.Sequence[float], names: t.Sequence[str], floor: float, gap: float, langs: t.Iterable[str] = ("en",)
+    near: t.Sequence[float],
+    names: t.Sequence[str],
+    floor: float,
+    gap: float,
+    langs: t.Iterable[str] = ("en",),
+    profile: str = "all",
 ) -> list[int]:
     """The places in ``names``, the listed tools, of those to show. An example
-    of a kind that nobody lists counts as a counter-example: "loosen a stuck
+    of a kind that nobody lists, or that ``profile`` does not show, counts as a
+    counter-example: "loosen a stuck
     nut" shows nothing until there is a wrench. Only examples in ``langs`` can
     open the block. Counter-examples in every language can keep it shut."""
-    places, kinds = _listed(tuple(names), tuple(langs))
+    places, kinds = _listed(tuple(names), tuple(langs), profile)
     kind = vote(near, kinds, floor, gap)
     return places[kind] if kind else []

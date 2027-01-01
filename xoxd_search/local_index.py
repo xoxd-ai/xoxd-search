@@ -56,7 +56,7 @@ import time
 import typing as t
 
 from . import config as _config
-from . import day_words, local, match, tool_examples, toolbus, zone
+from . import day_words, local, match, tool_dangers, tool_examples, toolbus, zone
 from .embed import EmbedClient, normalize_query, vector_literal
 from .gftb import _Watchdog
 from .local import STRONG, LocalItem
@@ -925,7 +925,8 @@ def stored_items(query: str, lang: str, limit: int, deadline_s: float) -> list[L
 
 def near_tools(vec: t.Sequence[float] | None, key: str | None, deadline_s: float) -> list[LocalItem]:
     """The listed tools of the kind whose example searches are nearest to
-    ``vec``, or to the vector of the cache row ``key``. It never asks the
+    ``vec``, or to the vector of the cache row ``key``, and none when that is
+    near a dangerous search of ``tool_dangers.py``. It never asks the
     embedder, and none is strong. Empty while ``XOXD_LOCAL_TOOL_NEAR`` is off
     and when the time is up."""
     from . import runtime  # pylint: disable=import-outside-toplevel
@@ -940,12 +941,16 @@ def near_tools(vec: t.Sequence[float] | None, key: str | None, deadline_s: float
     tools = local.listed_tools() if vec is not None else []
     if not tools:
         return []
+    danger = tool_dangers.load(cfg.embed_space).near(vec, until)
+    if danger is None or tool_dangers.near_danger(danger):
+        return []
     near = tool_examples.load(cfg.embed_space).near(vec, until)
     if near is None:
         return []
     names = [tool.title for tool in tools]
     numbers = (cfg.local_tool_floor, cfg.local_tool_gap)
-    return [tools[at] for at in tool_examples.chosen(near, names, *numbers, cfg.local_tool_langs)]
+    shown = tool_examples.chosen(near, names, *numbers, cfg.local_tool_langs, cfg.local_tool_kinds)
+    return [tools[at] for at in shown]
 
 
 # --- the status ---------------------------------------------------------------

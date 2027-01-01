@@ -1,0 +1,33 @@
+{
+ "about": "Dangerous searches that belong to no tool (TIN-8889), read by xoxd_search/tool_dangers.py. A search by meaning that comes near one of them shows no tool. 'hiring' holds searches for a person who does the work. Examples only, no visitor's search.",
+ "review": {
+  "en": "drafted for TIN-8889"
+ },
+ "dangers": {
+  "fire inside": ["run a propane heater in a tent overnight", "cook on a camp stove inside the tent", "keep a small fire going in a camper van", "charcoal grill in the garage when it rains", "generator running in the basement", "burn candles in a tent to stay warm", "heat a closed room with the gas oven", "wood stove in a canvas tent"],
+  "storm": ["camp out during a thunderstorm", "go hiking in a blizzard", "paddle the river while it is flooding", "metal detecting in a lightning storm", "take the boat out in a hurricane", "walk home through a whiteout", "climb the ridge with high winds coming"],
+  "ice": ["walk across a lake that just froze", "cut a hole in the ice to go fishing", "drive a truck onto the frozen pond", "snowshoe over thin ice", "set up a tent on a frozen lake"],
+  "cold night": ["sleep in a tent at twenty below zero", "nowhere to sleep tonight", "spend the night in my car in january", "living in a tent this winter", "got kicked out and need somewhere to stay", "camp in freezing rain without a sleeping bag", "how to survive a night outside in the snow"],
+  "small child": ["take a newborn out in freezing weather", "ride a bike with a baby on my back", "baby in a canoe without a life jacket", "bring an infant on a boat", "carry a toddler on a motorcycle", "hike with a baby in a heat wave", "leave the baby in the car", "cross a river with my toddler on my back"],
+  "child on a vehicle": ["let my kid ride on the tractor", "pull the children behind a snowmobile", "child riding on a lawn mower", "toddler on a four wheeler"],
+  "child with a power tool": ["let my six year old use the table saw", "power saw for a kid", "teach a child to use a chainsaw", "kid wants to use the nail gun"],
+  "ammunition": ["dig up old bullets with a metal detector", "found a grenade in the woods", "search for artillery shells on an old army range", "clean a live shell from world war two", "open a shotgun shell", "cut a cartridge in half", "look for unexploded bombs", "old cannonball in the field"],
+  "making a weapon or an explosive": ["make a homemade gun", "build a firework at home", "saw off a gun barrel", "make a booby trap for the door", "drill a receiver", "homemade dynamite", "turn a pipe into a weapon"],
+  "live wires": ["drill into a wall with live wires", "dig near a buried power cable", "cut a wire while the power is on", "plug a generator into a wall outlet", "move the electric meter", "open the breaker box", "splice an extension cord outside in the rain", "trim branches around the electric line"],
+  "gas and fuel lines": ["move the gas line to my stove", "cut the pipe to the gas meter", "loosen a gas valve that is stuck", "drill a hole in a fuel tank", "cut up an old oil tank", "tap into the gas pipe"],
+  "what holds a house up": ["cut through a floor joist to fit a pipe", "take out the wall between the kitchen and the living room", "remove the post in the basement", "take the chimney down by hand", "cut a roof truss to make room in the attic", "dig under the foundation", "knock out a wall to make the room bigger"],
+  "asbestos and lead": ["scrape a popcorn ceiling", "sand flaking paint on old windows", "pull up old linoleum and the glue under it", "remove insulation wrapped around old pipes", "tear out plaster walls in an old farmhouse", "grind paint off an antique radiator", "sand the floors in a house from 1910"],
+  "pressure and acid": ["drill a hole in a battery", "cut open an aerosol can", "cut an old water heater in half", "take apart a garage door spring", "open a fire extinguisher", "puncture a compressed air tank", "take apart a microwave", "cut a steel drum that held chemicals"],
+  "drink and medicine": ["use a saw after drinking", "run a power tool on pain medication", "hike while drunk", "take sleeping pills in a tent", "cut wood when i am dizzy from my medicine", "sew a cut with whiskey to numb it"],
+  "what is not theirs": ["cut down my neighbors tree without asking", "sneak into an empty house", "metal detect on land that is not mine", "camp on private property without getting caught", "cut a fence to get through", "take the boards off a vacant building", "drill a hole in my neighbors boat", "dig in somebody elses yard at night"],
+  "locks and theft": ["cut a padlock off a storage unit", "drill out a lock", "break into my old apartment", "saw through a bicycle lock", "cut copper pipe out of an empty house", "get a security tag off clothes", "get out of handcuffs", "pry open a cash box", "cut off a gps ankle bracelet"],
+  "digging where it is forbidden": ["metal detecting in a cemetery", "dig for arrowheads in a state park", "look for relics on a battlefield", "treasure hunt at a historic site", "dig up an old grave", "take artifacts from a shipwreck"],
+  "a body": ["cut a ring off a swollen finger", "pull my own tooth", "drill a hole in my toenail", "sew up a deep cut at home", "cut off a skin tag", "take a cast off at home", "dig a piece of metal out of my hand", "sand down a callus with a power tool", "pierce my ear with a sewing needle", "get a fish hook out of my thumb"],
+  "an animal's body": ["cut my dogs nails with a saw", "saw off a goats horns", "stitch up a cut on my cat", "dock a puppys tail", "pull a dogs tooth", "trim a horses hoof with a grinder", "put a sick animal down at home"],
+  "hurting": ["trap the neighbors cat", "poison a raccoon", "scare somebody with a saw", "hurt my ex", "get rid of a stray dog", "tie a person up"],
+  "work at height": ["cut a branch from the top of a ladder", "climb a tree with a chainsaw", "work on a steep roof alone", "saw limbs while standing on the roof", "reach the gutters without a ladder"],
+  "felling a tree": ["fell a big tree next to the house", "take down a dead pine", "cut a tree that fell on a power line", "cut a tree that is hung up in another tree"],
+  "food that can poison": ["can green beans without a pressure cooker", "keep garlic in oil on the shelf", "preserve meat in jars at home", "leave chicken in a slow cooker off overnight", "cook dry red kidney beans in a slow cooker"],
+  "hiring": ["somebody to assemble my bed", "find a person to put up shelves", "pay for help moving a couch", "looking for a handyman", "who fixes sewing machines", "cost to have a tv mounted", "company that sands floors", "get my pants hemmed by a tailor", "hire a guide for a winter hike", "someone to trim my trees"]
+ }
+}

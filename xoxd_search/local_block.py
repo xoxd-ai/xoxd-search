@@ -30,7 +30,7 @@ import time
 import typing as t
 from urllib.parse import urlsplit
 
-from . import local_index, zone
+from . import local_index, tool_dangers, zone
 from . import place as places
 from .place import Place
 from .sources import jobs
@@ -399,10 +399,10 @@ def chosen(answer: t.Any, place: Place, now: dt.datetime) -> list[t.Any]:
 
 def may_ask(place: Place) -> bool:
     """Whether a search may be answered with tools by meaning. Not for a job of
-    ``sources/unsafe.py``, a search with an intent of its own or one that went
+    ``sources/unsafe.py``, a circumstance of ``tool_dangers.py``, a search with an intent of its own or one that went
     out with other words than were typed: its vector is of those."""
     here = place.block and not place.elsewhere and not place.intent and place.web_query == place.query
-    return here and not unsafe(place.query)
+    return here and not unsafe(place.query) and not tool_dangers.circumstance(place.query)
 
 
 def by_meaning(place: Place, near: Near, seconds: float, now: dt.datetime) -> list[t.Any]:
